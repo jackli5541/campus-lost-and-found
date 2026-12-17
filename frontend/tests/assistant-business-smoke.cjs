@@ -20,15 +20,33 @@ const server = http.createServer((req, res) => {
   const browser = await chromium.launch({ headless: true })
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    await page.addInitScript(() => {
+      const start = document.startViewTransition?.bind(document)
+      window.itemTransitions = 0
+      if (start) document.startViewTransition = update => {
+        window.itemTransitions++
+        return start(update)
+      }
+    })
     const writes = []
     const item = {
       id: '12345678-1234-1234-1234-123456789abc', name: '蓝色笔记本', description: '蓝色封皮',
-      publicDescription: '蓝色封皮', coverUrl: '', status: 'OPEN', area: { id: 2, label: '图书馆' },
+      publicDescription: '蓝色封皮', status: 'OPEN', area: { id: 2, label: '图书馆' },
+      coverUrl: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="steelblue"/></svg>'),
+      publishedAt: '2026-12-16T06:30:00Z', publisher: { id: 'peer', nickname: '周同学', avatarUrl: null },
+      version: '1', category: { id: 4, label: '书籍' }, publicTags: ['蓝色'],
     }
     await page.route('**/api/v1/**', async route => {
       const request = route.request()
       const endpoint = new URL(request.url()).pathname
       if (endpoint === '/api/v1/assistant/chat/stream') {
+        const body = request.postDataBuffer().toString('utf8')
+        if (body.includes('filename="sample.png"')) {
+          assert.ok(body.includes('"skill":"describe"'), 'Photo-only messages must request the editable description')
+          assert.ok(body.includes('请根据照片生成拾获描述'), 'Expected a prompt with the photo')
+          const reply = { answer: '已生成草稿', results: [{ type: 'description', description: '蓝色封皮的笔记本' }] }
+          return route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'done', reply }) + '\n' })
+        }
         const events = [
           { type: 'tools', names: ['search_items', 'prepare_lost_report'] },
           { type: 'done', reply: { answer: '找到一条候选记录，请核对登记草稿。', results: [
@@ -41,7 +59,9 @@ const server = http.createServer((req, res) => {
       let data = []
       if (endpoint === '/api/v1/me') data = { profile: { id: 'test', nickname: '测试', email: 'test@example.com', avatarUrl: null },
         csrfToken: 'fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }
-      else if (endpoint === '/api/v1/items') data = { items: [], nextCursor: null }
+      else if (endpoint === '/api/v1/items') data = { items: [item], nextCursor: null }
+      else if (endpoint === '/api/v1/items/' + item.id) data = item
+      else if (endpoint.endsWith('/comments')) data = { items: [], nextCursor: null }
       else if (endpoint === '/api/v1/catalog/categories') data = [{ id: 4, label: '书籍' }]
       else if (endpoint === '/api/v1/catalog/areas') data = [{ id: 2, label: '图书馆', latitude: 27.9, longitude: 120.7 }]
       else if (endpoint === '/api/v1/me/reports' && request.method() === 'POST') {
@@ -55,7 +75,9 @@ const server = http.createServer((req, res) => {
     await page.getByRole('textbox', { name: '聊天消息' }).fill('找一下蓝色笔记本并登记寻物')
     await page.getByRole('checkbox', { name: /同意将本次材料/ }).check()
     await page.getByRole('button', { name: '发送', exact: true }).click()
-    await page.getByRole('link', { name: /蓝色笔记本/ }).waitFor()
+    const panel = page.locator('#assistant-panel')
+    const resultCard = panel.getByRole('link', { name: /蓝色笔记本/ })
+    await resultCard.waitFor()
     const confirmation = page.getByRole('button', { name: '确认登记', exact: true })
     await confirmation.waitFor()
     assert.equal(writes.length, 0, 'Draft must never perform a write')
@@ -70,7 +92,45 @@ const server = http.createServer((req, res) => {
     assert.equal(writes[0].body.areaId, 2)
     assert.equal(writes[0].body.privateProof, '首页有我自己写下的特殊标记')
     assert.equal(await confirmation.count(), 0)
-    console.log('PASS: mobile search card, editable draft, no write before confirmation, one idempotent submission, receipt')
+    const feedCard = page.locator('.tag-wall-item')
+    const detailTitle = page.getByRole('heading', { name: item.name, level: 1 })
+    const assistantButton = page.locator('nav .assistant-nav')
+    await feedCard.waitFor()
+    await resultCard.click()
+    await detailTitle.waitFor()
+    await panel.waitFor({ state: 'hidden' })
+    assert.equal(await page.evaluate(() => window.itemTransitions), 0, 'Mobile assistant navigation must skip the shared transition')
+    await assistantButton.click()
+    await resultCard.waitFor()
+    await panel.locator('.assistant-source').getByText(item.name, { exact: false }).waitFor()
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByRole('button', { name: '返回', exact: true }).click()
+    await feedCard.waitFor()
+    await resultCard.click()
+    await detailTitle.waitFor()
+    await panel.waitFor()
+    assert.equal(await page.evaluate(() => window.itemTransitions), 0, 'Desktop assistant navigation must skip the shared transition')
+
+    await panel.getByRole('button', { name: '收起', exact: true }).click()
+    await page.getByRole('button', { name: '返回', exact: true }).click()
+    await feedCard.waitFor()
+    const before = await page.evaluate(() => window.itemTransitions)
+    await feedCard.click()
+    await detailTitle.waitFor()
+    if (await page.evaluate(() => typeof document.startViewTransition === 'function')) {
+      assert.equal(await page.evaluate(() => window.itemTransitions), before + 1, 'The feed must keep its normal transition')
+    }
+    await assistantButton.click()
+    await panel.locator('input[type=file]').setInputFiles({
+      name: 'sample.png', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aSuoAAAAASUVORK5CYII=', 'base64'),
+    })
+    await panel.getByRole('button', { name: '发送', exact: true }).click()
+    const photoDraft = panel.getByRole('textbox', { name: '图片描述草稿' })
+    await photoDraft.waitFor()
+    assert.equal(await photoDraft.inputValue(), '蓝色封皮的笔记本')
+    console.log('PASS: registration confirmation, mobile and desktop detail navigation, photo-only upload and editable description')
   } finally {
     await browser.close()
     server.close()

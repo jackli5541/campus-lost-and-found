@@ -2,6 +2,7 @@ import { api, apiResponse, ApiError } from '../../services/api'
 import type { Area, ItemCard, ItemDetail, ItemInput, ItemPage } from '../../services/items'
 import type { LostReport, MatchCandidate, ReportInput } from '../../services/matching'
 import type { CursorPage } from '../../services/api'
+import type { PublicNotice } from '../../services/notices'
 
 export interface RouteDraft {
   timeline: {
@@ -20,11 +21,13 @@ export interface ChatTurn { user: string; assistant: string }
 export type BusinessResult =
   | { type: 'search'; data: ItemPage<ItemCard> }
   | { type: 'detail'; data: ItemDetail }
-  | { type: 'report'; data: Partial<ReportInput> }
+  | { type: 'report'; data: Partial<ReportInput> & { noticeTitle?: string; noticeDescription?: string } }
   | { type: 'publish'; data: Partial<ItemInput> }
   | { type: 'reports'; data: CursorPage<LostReport> }
   | { type: 'matches'; data: CursorPage<MatchCandidate> }
   | { type: 'claim'; data: { item: ItemDetail; candidateId: string } }
+  | { type: 'notices'; data: CursorPage<PublicNotice> }
+  | { type: 'notice'; data: { reportId: string; title: string; description: string } }
 export type ChatToolResult = { type: 'description'; description: string } | { type: 'route'; draft: RouteDraft } | BusinessResult
 export interface ChatReply { answer: string; results: ChatToolResult[] }
 type ChatEvent = { type: 'delta'; text: string } | { type: 'tools'; names?: string[] }

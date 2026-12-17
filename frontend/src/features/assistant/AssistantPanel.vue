@@ -54,6 +54,7 @@ const toolNames: Record<string, string> = {
   search_items: '搜索拾获物', get_item_detail: '查看物品详情', get_my_reports: '查询寻物登记',
   find_matches: '查找匹配线索', prepare_lost_report: '准备寻物登记', prepare_found_item: '准备拾获发布',
   prepare_claim: '准备认领申请',
+  search_lost_notices: '搜索公开寻物启事', prepare_public_notice: '准备公开寻物启事',
 }
 const phaseLabel = { LAST_POSSESSED: '最后确认持有', PASSED: '经过', FIRST_MISSING: '首次发现遗失' }
 const skills = [
@@ -64,6 +65,7 @@ const skills = [
 const pageSource = computed(() => {
   switch (route.name) {
     case 'items': return '失物招领'
+    case 'notices': case 'notice-detail': return '公开寻物启事'
     case 'map': return '校园地图'
     case 'item-new': return '发布拾获物'
     case 'item-edit': return '编辑拾获物'
@@ -124,6 +126,11 @@ function clearConversation() {
 }
 
 watch(account, clearConversation, { flush: 'sync' })
+watch(() => route.path, () => {
+  if (assistant.open && route.name === 'item-detail' && window.matchMedia('(max-width: 1149px)').matches) {
+    close()
+  }
+})
 watch(() => assistant.open, async open => {
   if (open) {
     trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -259,7 +266,7 @@ async function send() {
   pendingAnswer.value = ''
   runningTools.value = false
   scrollToEnd()
-  const skill = assistant.mode
+  const skill = file && !draft.value.trim() && assistant.mode === 'auto' ? 'describe' : assistant.mode
   try {
     const output = await auth.withSession(csrf => assistantApi.chat({
       history: exchanges.value.slice(-8).map(exchange => ({ user: exchange.input, assistant: exchange.memory })),

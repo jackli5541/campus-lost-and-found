@@ -226,7 +226,8 @@ async function save() {
       ? await auth.withSession(csrf => matchingApi.update(original.id, original.version, input, csrf))
       : await publish(input)
     pending.value = undefined
-    if (active) await router.replace({ name: 'report-detail', params: { id: receipt.id } })
+    if (active) await router.replace({ name: 'report-detail', params: { id: receipt.id },
+      query: route.query.notice === '1' ? { notice: '1' } : undefined })
   } catch (error) {
     failure.value = errorMessage(error)
     if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
@@ -263,7 +264,9 @@ onMounted(load)
 <template>
   <section class="match-page">
     <PageBack :fallback="returnTo" />
-    <h1>{{ id ? '编辑寻物登记' : '登记寻物' }}</h1>
+    <h1>{{ id ? '编辑寻物登记' : route.query.notice === '1' ? '发布寻物启事 · 第一步' : '登记寻物' }}</h1>
+    <p v-if="route.query.notice === '1'" class="muted">先保存寻物登记，再核对公开启事。未经确认不会自动公开。</p>
+    <p v-else-if="id" class="muted">已发布公开启事时，修改类别、区域、遗失日期和公开特征也会更新启事。</p>
     <p v-if="loading" class="card state-card" role="status">正在加载表单…</p>
     <div v-else-if="loadFailure" class="card state-card">
       <p role="alert">{{ loadFailure }}</p>

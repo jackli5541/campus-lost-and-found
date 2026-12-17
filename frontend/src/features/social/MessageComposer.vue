@@ -8,11 +8,12 @@ import { useMessageOutbox, type PendingMessage } from '../../stores/messageOutbo
 const props = defineProps<{
   conversationId: string
   confirmedMessageIds: string[]
+  initialDraft?: string
 }>()
 const emit = defineEmits<{ sent: [message: Message] }>()
 const auth = useAuthStore()
 const outbox = useMessageOutbox()
-const draft = ref('')
+const draft = ref(props.initialDraft || '')
 const image = ref<File>()
 const imageInput = ref<HTMLInputElement>()
 const imagePreview = ref('')

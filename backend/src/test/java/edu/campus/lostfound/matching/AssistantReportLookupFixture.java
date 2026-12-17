@@ -6,7 +6,7 @@ import java.util.UUID;
 
 public class AssistantReportLookupFixture extends AssistantReportLookup {
     public UUID queriedActor;
-    public AssistantReportLookupFixture() { super(null, null); }
+    public AssistantReportLookupFixture() { super(null, null, null); }
     @Override public Object reports(UUID actor) {
         queriedActor = actor;
         return Map.of("items", List.of());

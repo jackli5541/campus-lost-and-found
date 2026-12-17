@@ -29,7 +29,7 @@ interface Run {
   timer?: number
 }
 
-export function installItemTransitions(router: Router, feed: ReturnType<typeof useItemFeed>) {
+export function installItemTransitions(router: Router, feed: ReturnType<typeof useItemFeed>, isAssistantOpen: () => boolean) {
   if (typeof document.startViewTransition !== 'function') return
   const motion = prefersReducedMotion()
   const { shown } = useBrowsePresentation(feed)
@@ -53,7 +53,8 @@ export function installItemTransitions(router: Router, feed: ReturnType<typeof u
   router.beforeResolve(async (to, from) => {
     const entering = from.name === 'items' && to.name === 'item-detail'
     const leaving = from.name === 'item-detail' && to.name === 'items'
-    if ((!entering && !leaving) || motion.matches || document.visibilityState === 'hidden') return
+    // Shared photos and titles are drawn above the assistant during a view transition.
+    if ((!entering && !leaving) || isAssistantOpen() || motion.matches || document.visibilityState === 'hidden') return
     const id = (entering ? to : from).params.id
     if (typeof id !== 'string' || !shown.value.some(item => item.id === id) || !visibleSource(id)) return
 

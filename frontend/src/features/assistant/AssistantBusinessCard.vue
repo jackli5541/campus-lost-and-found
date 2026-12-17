@@ -8,6 +8,8 @@ import { claimApi } from '../../services/claims'
 import { useAuthStore } from '../../stores/auth'
 import { toCampusInput } from '../matching/reportDisplay'
 import type { BusinessResult } from './assistantApi'
+import LostNoticeManager from '../matching/LostNoticeManager.vue'
+import { lostDate } from '../../services/notices'
 
 const props = defineProps<{ result: BusinessResult; initialPhoto?: File; requestKey: string }>()
 const emit = defineEmits<{ completed: [message: string] }>()
@@ -124,7 +126,17 @@ async function confirm() {
 </script>
 
 <template>
-  <div v-if="result.type === 'reports'" class="business-card">
+  <LostNoticeManager v-if="result.type === 'notice'" :report-id="result.data.reportId" :expanded="true"
+    :initial-title="result.data.title" :initial-description="result.data.description"
+    @published="emit('completed', '公开寻物启事已发布，编号 ' + $event)" />
+  <div v-else-if="result.type === 'notices'" class="business-card">
+    <h3>公开寻物启事</h3>
+    <p v-if="!result.data.items.length">暂无符合条件的公开启事。</p>
+    <RouterLink v-for="notice in result.data.items" :key="notice.id" :to="{ name: 'notice-detail', params: { id: notice.id } }" class="business-item">
+      <div><strong>{{ notice.title }}</strong><p>{{ notice.description }}</p><small>{{ notice.area.label }} · {{ lostDate(notice.lostFromDate, notice.lostToDate) }}</small></div>
+    </RouterLink>
+  </div>
+  <div v-else-if="result.type === 'reports'" class="business-card">
     <h3>我的寻物登记</h3>
     <p v-if="!result.data.items.length">暂无寻物登记。</p>
     <RouterLink v-for="report in result.data.items" :key="report.id" :to="'/me/reports/' + report.id" class="business-item">
@@ -193,6 +205,9 @@ async function confirm() {
       <button type="submit" class="button primary" :disabled="saving || loading || !categories.length">{{ saving ? '正在提交…' : isReport ? '确认登记' : '确认发布' }}</button>
     </template>
     <template v-if="saved && isReport">
+      <LostNoticeManager v-if="result.type === 'report'" :report-id="saved" :expanded="!!result.data.noticeTitle || !!result.data.noticeDescription"
+        :initial-title="result.data.noticeTitle" :initial-description="result.data.noticeDescription"
+        @published="emit('completed', '公开寻物启事已发布，编号 ' + $event)" />
       <h4>当前匹配线索</h4>
       <p v-if="!candidates.length">系统会持续匹配，可在登记详情查看最新线索。</p>
       <RouterLink v-for="candidate in candidates.filter(c => c.item)" :key="candidate.id" :to="'/items/' + candidate.item!.id" class="business-item">

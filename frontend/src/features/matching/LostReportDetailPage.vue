@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import PageBack from '../../components/PageBack.vue'
 import { onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { ApiError, errorMessage } from '../../services/api'
 import ItemPhoto from '../../components/ItemPhoto.vue'
 import { matchingApi, type ReportDetail } from '../../services/matching'
 import { useAuthStore } from '../../stores/auth'
 import CandidateList from './CandidateList.vue'
+import LostNoticeManager from './LostNoticeManager.vue'
 import { formatLostPeriod, reportStatusLabel } from './reportDisplay'
 
 const props = defineProps<{ id: string }>()
 const auth = useAuthStore()
+const route = useRoute()
 const detail = ref<ReportDetail>()
 const loading = ref(true)
 const failure = ref('')
@@ -121,6 +123,9 @@ onMounted(load)
         >
           查看我的认领
         </RouterLink>
+      </article>
+      <article class="card match-panel">
+        <LostNoticeManager :key="detail.report.version" :report-id="id" :report="detail.report" :expanded="route.query.notice === '1'" />
       </article>
       <CandidateList perspective="seeker" :subject-id="id" />
     </template>

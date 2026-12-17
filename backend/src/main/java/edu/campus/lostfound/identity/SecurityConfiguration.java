@@ -88,6 +88,7 @@ class SecurityConfiguration {
                 .authorizeHttpRequests(routes -> routes
                         .requestMatchers(HttpMethod.POST, PREAUTH.toArray(String[]::new)).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/items/{id}", "/api/v1/items/{id}/comments",
+                                "/api/v1/notices", "/api/v1/notices/{id}",
                                 "/api/v1/catalog/categories", "/api/v1/catalog/areas",
                                 "/api/v1/media/{id}/content").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/v1/media/{id}/content").permitAll()

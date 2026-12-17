@@ -17,8 +17,11 @@ import ItemMatchesPage from './features/matching/ItemMatchesPage.vue'
 import LostReportDetailPage from './features/matching/LostReportDetailPage.vue'
 import LostReportFormPage from './features/matching/LostReportFormPage.vue'
 import LostReportsPage from './features/matching/LostReportsPage.vue'
+import LostNoticeFeedPage from './features/matching/LostNoticeFeedPage.vue'
+import LostNoticeDetailPage from './features/matching/LostNoticeDetailPage.vue'
 import { installItemTransitions } from './features/item-browse/itemTransitions'
 import { useItemFeed } from './stores/itemFeed'
+import { useAssistantStore } from './features/assistant/assistantStore'
 import { useAuthStore } from './stores/auth'
 
 export function makeRouter(pinia: Pinia) {
@@ -33,6 +36,8 @@ export function makeRouter(pinia: Pinia) {
       { path: '/', redirect: '/items' },
       { path: '/items', name: 'items', component: ItemFeedPage },
       { path: '/map', name: 'map', component: ItemFeedPage, props: { mapMode: true } },
+      { path: '/notices', name: 'notices', component: LostNoticeFeedPage },
+      { path: '/notices/:id', name: 'notice-detail', component: LostNoticeDetailPage, props: true },
       { path: '/items/:id', name: 'item-detail', component: ItemDetailPage, props: true },
       {
         path: '/items/:id/claim',
@@ -116,6 +121,7 @@ export function makeRouter(pinia: Pinia) {
     }
     if (to.meta.guests && auth.status === 'user') return { name: 'items' }
   })
-  installItemTransitions(router, feed)
+  const assistant = useAssistantStore(pinia)
+  installItemTransitions(router, feed, () => assistant.open)
   return router
 }

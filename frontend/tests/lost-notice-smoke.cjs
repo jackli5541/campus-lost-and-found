@@ -1,0 +1,99 @@
+// Run after npm run build, with Playwright installed or PLAYWRIGHT_MODULE set.
+const assert = require('node:assert/strict')
+const http = require('node:http')
+const fs = require('node:fs')
+const path = require('node:path')
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const dist = path.resolve(__dirname, '../dist')
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2' }
+const server = http.createServer((req, res) => {
+  const target = path.resolve(dist, '.' + new URL(req.url, 'http://localhost').pathname)
+  const file = target.startsWith(dist + path.sep) && fs.existsSync(target) && fs.statSync(target).isFile()
+    ? target : path.join(dist, 'index.html')
+  res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream')
+  fs.createReadStream(file).pipe(res)
+})
+const category = { id: 3, label: '雨伞水杯' }
+const area = { id: 2, label: '图书馆', latitude: 27.9, longitude: 120.7 }
+const report = { id: 'report-1', version: '1', status: 'OPEN', category, area, lostStartAt: null, lostEndAt: null,
+  publicTags: ['黑色', '折叠式'], updatedAt: '2026-12-17T08:30:00+08:00' }
+const notice = { id: 'notice-1', title: '寻找黑色折叠伞', description: '图书馆附近遗失，请提供线索。',
+  category, area, lostFromDate: '2026-12-16', lostToDate: '2026-12-16', publicTags: report.publicTags,
+  publisher: { id: 'owner', nickname: '失主同学' }, publishedAt: '2026-12-17T08:30:00+08:00' }
+let ownerNotice = null
+const writes = []
+const queries = []
+const contacts = []
+
+async function mock(page, userId) {
+  await page.route('**/api/v1/**', async route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const endpoint = url.pathname
+    let data = []
+    if (endpoint === '/api/v1/me') data = { profile: { id: userId, nickname: userId === 'owner' ? '失主同学' : '热心同学',
+      email: 'test@example.com', avatarUrl: null }, csrfToken: 'fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }
+    else if (endpoint === '/api/v1/catalog/categories') data = [category]
+    else if (endpoint === '/api/v1/catalog/areas') data = [area]
+    else if (endpoint === '/api/v1/notices') { queries.push(url.searchParams); data = { items: [notice], nextCursor: null } }
+    else if (endpoint === '/api/v1/notices/notice-1') data = notice
+    else if (endpoint === '/api/v1/me/conversations' && req.method() === 'POST') {
+      contacts.push(req.postDataJSON()); data = { id: 'conversation-1' }
+    } else if (endpoint === '/api/v1/me/conversations/conversation-1/messages') data = { items: [], nextCursor: null,
+      latestCursor: null, peer: { id: 'owner', nickname: '失主同学', avatarUrl: null } }
+    else if (endpoint === '/api/v1/me/reports/report-1') data = { report, privateProof: '绝不公开的核验线索', photoUrl: null }
+    else if (endpoint === '/api/v1/me/reports/report-1/notice') {
+      if (req.method() === 'PUT') {
+        writes.push(req.postDataJSON())
+        ownerNotice = { id: notice.id, ...req.postDataJSON(), active: true, visible: true,
+          publishedAt: notice.publishedAt, updatedAt: notice.publishedAt }
+      } else if (req.method() === 'DELETE') {
+        writes.push('withdraw'); ownerNotice = { ...ownerNotice, active: false, visible: false }
+      }
+      data = { notice: ownerNotice }
+    } else if (endpoint.endsWith('/candidates')) data = { items: [], nextCursor: null }
+    await route.fulfill({ json: { data } })
+  })
+}
+
+;(async () => {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const browser = await chromium.launch({ headless: true })
+  const base = 'http://127.0.0.1:' + server.address().port
+  try {
+    const visitor = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    await mock(visitor, 'helper')
+    await visitor.goto(base + '/notices')
+    await visitor.getByRole('link', { name: /寻找黑色折叠伞/ }).waitFor()
+    await visitor.getByRole('textbox', { name: '搜索寻物启事' }).fill('黑色')
+    await visitor.getByLabel('物品分类').selectOption('3')
+    await visitor.getByLabel('校园区域').selectOption('2')
+    await Promise.all([
+      visitor.waitForResponse(response => new URL(response.url()).searchParams.get('q') === '黑色'),
+      visitor.getByRole('button', { name: '搜索', exact: true }).click(),
+    ])
+    assert.ok(queries.some(q => q.get('q') === '黑色' && q.get('categoryId') === '3' && q.get('areaId') === '2'))
+    await visitor.getByRole('link', { name: /寻找黑色折叠伞/ }).click()
+    await visitor.getByRole('heading', { name: '寻找黑色折叠伞' }).waitFor()
+    assert.equal(await visitor.getByText('绝不公开的核验线索').count(), 0)
+    await visitor.getByRole('button', { name: '提供线索' }).click()
+    await visitor.waitForURL('**/me/conversations/conversation-1')
+    assert.deepEqual(contacts, [{ peerUserId: 'owner' }])
+    await visitor.getByText('从这条寻物启事进入').waitFor()
+
+    const owner = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    await mock(owner, 'owner')
+    await owner.goto(base + '/me/reports/report-1?notice=1')
+    await owner.getByLabel('公开标题', { exact: true }).fill(notice.title)
+    await owner.getByLabel('公开说明', { exact: true }).fill(notice.description)
+    assert.equal(writes.length, 0, 'Viewing owner draft must not publish')
+    await owner.getByRole('button', { name: '确认公开发布' }).click()
+    await owner.getByRole('link', { name: '查看公开启事' }).waitFor()
+    assert.deepEqual(writes[0], { title: notice.title, description: notice.description })
+    await owner.getByRole('button', { name: '撤下启事' }).click()
+    await owner.getByText('已撤下', { exact: true }).waitFor()
+    assert.deepEqual(writes, [{ title: notice.title, description: notice.description }, 'withdraw'])
+    assert.equal(await owner.getByRole('link', { name: '查看公开启事' }).count(), 0)
+    console.log('PASS: mobile public notice filters, public detail, private data excluded, contact flow, owner confirmation and withdrawal')
+  } finally { await browser.close(); server.close() }
+})().catch(error => { console.error(error); server.close(); process.exit(1) })

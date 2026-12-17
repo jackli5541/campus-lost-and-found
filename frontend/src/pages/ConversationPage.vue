@@ -13,6 +13,7 @@ import { useAuthStore } from '../stores/auth'
 const props = defineProps<{ id: string }>()
 const auth = useAuthStore()
 const origin = window.history.state?.itemOrigin as { id: string; name: string; coverUrl: string } | undefined
+const noticeOrigin = window.history.state?.noticeOrigin as { id: string; title: string } | undefined
 const history = ref<HTMLOListElement>()
 const { messages, peer, olderCursor, loading, unavailable, loadError, syncError, load, loadOlder, merge, refreshSoon } =
   useConversationMessages(props.id)
@@ -76,6 +77,17 @@ function retryHistory() {
           <q-item-section side><q-icon name="chevron_right" /></q-item-section>
         </q-item>
       </template>
+      <template v-else-if="noticeOrigin && !unavailable">
+        <q-separator />
+        <q-item clickable role="link" :to="{ name: 'notice-detail', params: { id: noticeOrigin.id } }">
+          <q-item-section avatar><q-icon name="campaign" color="primary" size="28px" /></q-item-section>
+          <q-item-section>
+            <q-item-label caption>从这条寻物启事进入</q-item-label>
+            <q-item-label lines="1">{{ noticeOrigin.title }}</q-item-label>
+          </q-item-section>
+          <q-item-section side><q-icon name="chevron_right" /></q-item-section>
+        </q-item>
+      </template>
     </q-card>
 
     <ListLoading v-if="loading" label="正在加载留言" :rows="1" />
@@ -109,7 +121,8 @@ function retryHistory() {
       </q-card>
       <p v-if="syncError" class="muted" role="status">{{ syncError }}</p>
       <div class="thread-composer">
-        <MessageComposer :conversation-id="id" :confirmed-message-ids="ownMessageIds" @sent="onSent" />
+        <MessageComposer :conversation-id="id" :confirmed-message-ids="ownMessageIds"
+          :initial-draft="noticeOrigin ? '关于你发布的「' + noticeOrigin.title + '」寻物启事，我有一条线索：' : undefined" @sent="onSent" />
       </div>
     </template>
   </section>

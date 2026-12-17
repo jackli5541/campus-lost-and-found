@@ -57,6 +57,7 @@ watch(
     <div class="bottom-nav-inner">
       <q-tabs align="justify" active-color="accent-ink" indicator-color="transparent" no-caps>
         <q-route-tab to="/items" :class="{ 'map-tab-active': route.name === 'map' }" icon="inventory_2" label="招领" @click="assistant.open = false" />
+        <q-route-tab to="/notices" icon="campaign" label="寻物" @click="assistant.open = false" />
         <q-route-tab exact to="/me/comments" icon="chat_bubble_outline" label="我的评论" @click="assistant.open = false" />
         <q-route-tab to="/me" icon="person_outline" label="我的" @click="assistant.open = false" />
       </q-tabs>
