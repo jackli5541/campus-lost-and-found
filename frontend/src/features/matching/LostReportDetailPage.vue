@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../../components/PageBack.vue'
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ApiError, errorMessage } from '../../services/api'
@@ -80,10 +81,7 @@ onMounted(load)
 
 <template>
   <section class="match-page">
-    <RouterLink class="button secondary" :to="{ name: 'my-reports' }">
-      <q-icon name="arrow_back" size="20px" />
-      返回我的寻物登记
-    </RouterLink>
+    <PageBack :fallback="{ name: 'my-reports' }" />
     <h1>寻物登记详情</h1>
     <p v-if="loading" class="card state-card" role="status">正在加载寻物登记…</p>
     <div v-else-if="failure" class="card state-card">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../components/PageBack.vue'
 import { onMounted, ref } from 'vue'
 import ListLoading from '../components/ListLoading.vue'
 import { useCursorPage } from '../composables/useCursorPage'
@@ -62,6 +63,7 @@ onMounted(() => load())
 
 <template>
   <section class="social-page">
+    <PageBack fallback="/me" />
     <h1>我的评论</h1>
     <q-form class="card social-panel" role="search" @submit.prevent="searchComments">
       <div class="styled-search">

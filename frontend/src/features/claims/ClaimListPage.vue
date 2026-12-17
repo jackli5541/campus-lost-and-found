@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../../components/PageBack.vue'
 import { onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCursorPage } from '../../composables/useCursorPage'
@@ -19,10 +20,7 @@ onMounted(() => load())
 
 <template>
   <section class="match-page">
-    <RouterLink class="button secondary" :to="{ name: id ? 'my-items' : 'profile' }">
-      <q-icon name="arrow_back" size="20px" />
-      {{ id ? '返回我的发布' : '返回个人信息' }}
-    </RouterLink>
+    <PageBack :fallback="{ name: id ? 'my-items' : 'profile' }" />
     <div class="match-heading">
       <h1>{{ id ? '收到的认领申请' : '我的认领' }}</h1>
       <button type="button" class="button secondary" :disabled="loading" @click="load()">刷新</button>

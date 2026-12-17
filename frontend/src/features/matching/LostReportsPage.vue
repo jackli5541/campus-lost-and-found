@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../../components/PageBack.vue'
 import { onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCursorPage } from '../../composables/useCursorPage'
@@ -15,6 +16,7 @@ onMounted(() => load())
 
 <template>
   <section class="match-page">
+    <PageBack fallback="/me" />
     <div class="match-heading">
       <h1>我的寻物登记</h1>
       <RouterLink class="button primary" :to="{ name: 'report-new' }">

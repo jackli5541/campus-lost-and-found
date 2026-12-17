@@ -1,5 +1,7 @@
 import { api, apiResponse, ApiError } from '../../services/api'
-import type { Area } from '../../services/items'
+import type { Area, ItemCard, ItemDetail, ItemInput, ItemPage } from '../../services/items'
+import type { LostReport, MatchCandidate, ReportInput } from '../../services/matching'
+import type { CursorPage } from '../../services/api'
 
 export interface RouteDraft {
   timeline: {
@@ -15,12 +17,20 @@ export interface RouteDraft {
 
 export type AssistantSkill = 'auto' | 'describe' | 'route'
 export interface ChatTurn { user: string; assistant: string }
-export type ChatToolResult = { type: 'description'; description: string } | { type: 'route'; draft: RouteDraft }
+export type BusinessResult =
+  | { type: 'search'; data: ItemPage<ItemCard> }
+  | { type: 'detail'; data: ItemDetail }
+  | { type: 'report'; data: Partial<ReportInput> }
+  | { type: 'publish'; data: Partial<ItemInput> }
+  | { type: 'reports'; data: CursorPage<LostReport> }
+  | { type: 'matches'; data: CursorPage<MatchCandidate> }
+  | { type: 'claim'; data: { item: ItemDetail; candidateId: string } }
+export type ChatToolResult = { type: 'description'; description: string } | { type: 'route'; draft: RouteDraft } | BusinessResult
 export interface ChatReply { answer: string; results: ChatToolResult[] }
-type ChatEvent = { type: 'delta'; text: string } | { type: 'tools' }
+type ChatEvent = { type: 'delta'; text: string } | { type: 'tools'; names?: string[] }
   | { type: 'done'; reply: ChatReply } | { type: 'error'; status: number; code: string; message: string }
 
-async function readChat(response: Response, onText: (text: string) => void, onTools: () => void) {
+async function readChat(response: Response, onText: (text: string) => void, onTools: (names: string[]) => void) {
   if (!response.body || !response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
     throw new ApiError(0, 'INVALID_RESPONSE', '未收到助手的流式响应，请检查后端版本')
   }
@@ -39,7 +49,7 @@ async function readChat(response: Response, onText: (text: string) => void, onTo
         const event: ChatEvent = JSON.parse(line)
         switch (event.type) {
           case 'delta': onText(event.text); break
-          case 'tools': onTools(); break
+          case 'tools': onTools(event.names ?? []); break
           case 'done': return event.reply
           case 'error': throw new ApiError(event.status, event.code, event.message)
         }
@@ -65,12 +75,12 @@ function media(file: Blob, name: string) {
 
 export const assistantApi = {
   async chat(input: { history: ChatTurn[]; text: string; skill: AssistantSkill; page: string | null },
-    file: File | undefined, csrf: string, signal: AbortSignal, onText: (text: string) => void, onTools: () => void) {
+    file: File | undefined, csrf: string, signal: AbortSignal, onText: (text: string) => void, onTools: (names: string[]) => void) {
     const form = new FormData()
     form.set('turn', new Blob([JSON.stringify({ ...input, consent: true })], { type: 'application/json' }))
     if (file) form.set('file', file, file.name)
     const response = await apiResponse('/assistant/chat/stream', 'POST', form, csrf,
-      { Accept: 'application/x-ndjson, application/json' }, { signal, timeoutMs: 125_000 })
+      { Accept: 'application/x-ndjson, application/json' }, { signal, timeoutMs: 190_000 })
     return readChat(response, onText, onTools)
   },
   describe(file: File, csrf: string, signal: AbortSignal) {

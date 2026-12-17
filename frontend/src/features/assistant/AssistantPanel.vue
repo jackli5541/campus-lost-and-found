@@ -8,6 +8,7 @@ import { toCampusInput } from '../matching/reportDisplay'
 import { assistantApi, type AssistantSkill } from './assistantApi'
 import { useAssistantStore, type AssistantResult, type RouteFields } from './assistantStore'
 import { useAssistantRecording } from './useAssistantRecording'
+import AssistantBusinessCard from './AssistantBusinessCard.vue'
 
 const AssistantMarkdown = defineAsyncComponent(() => import('./AssistantMarkdown.vue'))
 const route = useRoute()
@@ -29,7 +30,7 @@ const active = shallowRef<AbortController>()
 const busy = computed(() => !!active.value)
 const account = computed(() => auth.status === 'user' ? auth.profile?.id : undefined)
 const viewportHeight = ref(0)
-const popup = ref<'skills' | 'describe' | 'route' | null>(null)
+const popup = ref<'skills' | 'describe' | 'route' | 'image' | null>(null)
 let trigger: HTMLElement | null = null
 let scrollPending = false
 
@@ -39,6 +40,7 @@ type Entry = {
   target: string | null
   fields: RouteFields
   applied: boolean
+  photo?: File
 }
 type Message = { id: string; input: string; source: string | null; imageName: string | null }
 type Exchange = Message & { answer: string; memory: string; cards: Entry[] }
@@ -46,6 +48,13 @@ const exchanges = ref<Exchange[]>([])
 const pending = ref<Message>()
 const pendingAnswer = ref('')
 const runningTools = ref(false)
+const toolStatus = ref('')
+const toolNames: Record<string, string> = {
+  describe_item: '识别照片', analyze_lost_route: '分析遗失路线', get_catalog: '查询校园目录',
+  search_items: '搜索拾获物', get_item_detail: '查看物品详情', get_my_reports: '查询寻物登记',
+  find_matches: '查找匹配线索', prepare_lost_report: '准备寻物登记', prepare_found_item: '准备拾获发布',
+  prepare_claim: '准备认领申请',
+}
 const phaseLabel = { LAST_POSSESSED: '最后确认持有', PASSED: '经过', FIRST_MISSING: '首次发现遗失' }
 const skills = [
   { id: 'describe' as const, icon: 'photo_camera', label: '根据照片生成拾获描述', detail: '识别物品外观，生成可编辑的描述草稿' },
@@ -259,10 +268,11 @@ async function send() {
       if (active.value !== job) return
       followReply()
       pendingAnswer.value += delta
-    }, () => {
+    }, names => {
       if (active.value !== job) return
       pendingAnswer.value = ''
       runningTools.value = true
+      toolStatus.value = names.map(name => toolNames[name] || '处理工具').join('、')
     }))
     if (active.value !== job) return
     const cards = output.results.map(result => ({
@@ -275,8 +285,11 @@ async function send() {
         end: result.type === 'route' && result.draft.window ? toCampusInput(result.draft.window.end) : '',
       },
       applied: false,
+      photo: result.type === 'report' || result.type === 'publish' ? file : undefined,
     })) satisfies Entry[]
-    const memory = [output.answer, ...output.results.map(result => JSON.stringify(result))].join('\n').slice(0, 6000)
+    const memory = [output.answer, ...output.results.map(result => JSON.stringify(result, (key, value) =>
+      ['coverUrl', 'photoUrl', 'publisher', 'contactLabel', 'publicDescription', 'privateProof', 'proof', 'avatarUrl'].includes(key) ? undefined : value))]
+      .join('\n').slice(0, 6000)
     followReply()
     exchanges.value.push({ ...message, answer: output.answer, memory, cards })
     resetMaterial()
@@ -291,8 +304,13 @@ async function send() {
 }
 
 function canApply(entry: Entry) {
+  if (entry.result.type !== 'description' && entry.result.type !== 'route') return false
   return currentForm.value?.kind === (entry.result.type === 'description' ? 'item' : 'report')
     && (entry.target === null || entry.target === route.path)
+}
+
+function recordCompletion(exchange: Exchange, message: string) {
+  exchange.memory = (message + '\n' + exchange.memory).slice(0, 6000)
 }
 
 function apply(entry: Entry) {
@@ -331,7 +349,6 @@ function routeAreas(entry: Entry) {
 }
 
 function startRecording() {
-  assistant.mode = 'route'
   popup.value = null
   void recorder.start()
 }
@@ -377,8 +394,17 @@ function submitOnEnter(event: KeyboardEvent) {
       <div v-if="!exchanges.length && !pending" class="assistant-welcome">
         <span class="welcome-icon"><q-icon name="auto_awesome" size="30px" /></span>
         <h3>有什么需要我帮忙？</h3>
-        <p>可以发一张照片，或者聊聊你遗失物品前的行程。</p>
+        <p>告诉我你丢了什么，我可以搜索拾获记录、登记寻物，或帮你发布拾获物。</p>
         <div class="assistant-suggestions">
+          <button type="button" class="assistant-suggestion" :disabled="busy" @click="draft = '帮我查找最近拾获的物品'; focusMessage()">
+            <q-icon name="search" size="18px" /> 帮我寻找丢失的物品
+          </button>
+          <button type="button" class="assistant-suggestion" :disabled="busy" @click="draft = '我想登记寻物'; focusMessage()">
+            <q-icon name="edit_note" size="18px" /> 帮我登记寻物
+          </button>
+          <button type="button" class="assistant-suggestion" :disabled="busy" @click="draft = '我想发布一件拾获物'; focusMessage()">
+            <q-icon name="add_a_photo" size="18px" /> 帮我发布拾获物
+          </button>
           <button v-for="skill in skills" :key="skill.id" type="button" class="assistant-suggestion"
             :disabled="!account || busy" @click="selectSkill(skill.id)">
             <q-icon :name="skill.icon" size="18px" /><span>{{ skill.label }}</span><q-icon name="arrow_outward" size="15px" />
@@ -398,6 +424,9 @@ function submitOnEnter(event: KeyboardEvent) {
           <div class="chat-assistant-content">
             <AssistantMarkdown class="chat-answer" :text="exchange.answer" />
             <article v-for="entry in exchange.cards" :key="entry.id" class="assistant-result">
+              <AssistantBusinessCard v-if="entry.result.type !== 'description' && entry.result.type !== 'route'"
+                :result="entry.result" :initial-photo="entry.photo" :request-key="entry.id" @completed="recordCompletion(exchange, $event)" />
+              <template v-else>
               <h3 class="tool-result-heading"><q-icon :name="entry.result.type === 'description' ? 'photo_camera' : 'route'" size="18px" />{{ entry.result.type === 'description' ? '图片描述草稿' : '遗失路线分析' }}</h3>
               <textarea v-if="entry.result.type === 'description'" v-model="entry.result.description" aria-label="图片描述草稿" rows="4" maxlength="500" />
               <template v-else>
@@ -433,6 +462,7 @@ function submitOnEnter(event: KeyboardEvent) {
               <RouterLink v-else class="button secondary" :to="entry.target ?? (entry.result.type === 'description'
                 ? '/items/new' : '/me/reports/new')">前往对应表单 <q-icon name="arrow_forward" size="16px" /></RouterLink>
               <p v-if="entry.applied" role="status">已填入表单，请核对后自行提交。</p>
+              </template>
             </article>
           </div>
         </div>
@@ -446,7 +476,7 @@ function submitOnEnter(event: KeyboardEvent) {
           <div v-if="pendingAnswer" class="chat-assistant-content">
             <AssistantMarkdown class="chat-answer" :text="pendingAnswer" />
           </div>
-          <div v-else class="chat-thinking"><span></span><span></span><span></span><span class="thinking-label">{{ runningTools ? '正在处理工具结果' : '正在思考' }}</span></div>
+          <div v-else class="chat-thinking"><span></span><span></span><span></span><span class="thinking-label">{{ runningTools ? '正在' + (toolStatus || '处理工具结果') : '正在思考' }}</span></div>
         </div>
       </section>
     </div>
@@ -465,8 +495,8 @@ function submitOnEnter(event: KeyboardEvent) {
             <span><strong>{{ skill.label }}</strong><small>{{ skill.detail }}</small></span><q-icon name="chevron_right" size="20px" />
           </button>
         </template>
-        <template v-else-if="popup === 'describe'">
-          <p>添加清晰的物品照片，生成公开外观描述。</p>
+        <template v-else-if="popup === 'describe' || popup === 'image'">
+          <p>{{ popup === 'describe' ? '添加清晰的物品照片，生成公开外观描述。' : '添加物品照片，可用于描述、寻物登记或拾获发布。' }}</p>
           <button type="button" class="skill-option" @click="imageInput?.click()"><span class="skill-option-icon"><q-icon name="add_photo_alternate" size="22px" /></span><span><strong>选择物品照片</strong><small>JPEG、PNG 或 WebP，最大 5 MB</small></span></button>
           <button v-if="formImage" type="button" class="skill-option" @click="attach(formImage)"><span class="skill-option-icon"><q-icon name="image" size="22px" /></span><span><strong>使用发布表单照片</strong><small>{{ formImage.name }}</small></span></button>
         </template>
@@ -493,10 +523,10 @@ function submitOnEnter(event: KeyboardEvent) {
           <button type="button" class="assistant-icon-button" :disabled="busy" aria-label="取消录音" @click="recorder.cancel()"><q-icon name="close" size="18px" /></button>
         </div>
         <textarea ref="messageInput" v-model="draft" rows="1" maxlength="3000" :disabled="busy" aria-label="聊天消息"
-          :placeholder="selectedSkill?.id === 'route' ? '描述或补充你的行程…' : '问我任何寻物相关的问题…'" @keydown.enter="submitOnEnter" />
+          :placeholder="selectedSkill?.id === 'route' ? '描述或补充你的行程…' : '找失物、登记寻物或发布拾获物…'" @keydown.enter="submitOnEnter" />
         <div class="composer-actions">
           <button type="button" class="assistant-icon-button" aria-label="选择技能" title="选择技能" :aria-expanded="!!popup" :disabled="busy" @click="popup = popup ? null : 'skills'"><q-icon name="add" size="24px" /></button>
-          <button type="button" class="assistant-icon-button" aria-label="添加图片" title="添加图片" :disabled="busy" @click="selectSkill('describe')"><q-icon name="image" size="22px" /></button>
+          <button type="button" class="assistant-icon-button" aria-label="添加图片" title="添加图片" :disabled="busy" @click="popup = 'image'"><q-icon name="image" size="22px" /></button>
           <span class="auto-label">{{ selectedSkill ? '技能' : '自动' }}</span>
           <button type="button" class="assistant-icon-button voice-button" aria-label="语音输入" title="语音输入" :disabled="busy || recording || asking || !!audio" @click="startRecording"><q-icon name="mic_none" size="22px" /></button>
           <button v-if="busy" type="button" class="send-button" aria-label="停止处理" title="停止处理" @click="stopReply"><q-icon name="stop" size="21px" /></button>
@@ -504,7 +534,7 @@ function submitOnEnter(event: KeyboardEvent) {
         </div>
       </div>
       <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="attach(($event.target as HTMLInputElement).files?.[0])" />
-      <label class="assistant-consent"><input v-model="consent" type="checkbox" :disabled="busy" />同意本次对话中将发送的材料与近期对话提供给模型</label>
+      <label class="assistant-consent"><input v-model="consent" type="checkbox" :disabled="busy" />同意将本次材料、近期对话和必要的工具查询结果提供给模型</label>
       <p v-if="failure || recordingError" role="status" class="assistant-notice">{{ failure || recordingError }}</p>
     </form>
   </aside>

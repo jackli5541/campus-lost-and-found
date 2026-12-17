@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../components/PageBack.vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import ListLoading from '../components/ListLoading.vue'
@@ -187,8 +188,8 @@ function openPreview(item: ItemCard) {
 
     <div class="feed-tools">
       <CampusAreaFilter :model-value="selectedArea" :areas="filterAreas" @update:model-value="filterArea" />
-      <q-btn outline color="primary" :icon="mapMode ? 'view_list' : 'map'" :label="mapMode ? '返回列表' : '校园地图'"
-        :to="mapMode ? '/items' : '/map'" />
+      <PageBack v-if="mapMode" fallback="/items" label="返回列表" />
+      <q-btn v-else outline color="primary" icon="map" label="校园地图" to="/map" />
       <q-btn flat color="primary" icon="edit_note" label="寻物登记" :to="{ name: 'report-new' }" />
     </div>
     <q-banner v-if="areaError" dense class="error-banner" role="status">

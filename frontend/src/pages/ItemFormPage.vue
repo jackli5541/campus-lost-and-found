@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../components/PageBack.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { registerAssistantForm } from '../features/assistant/assistantStore'
@@ -308,7 +309,7 @@ async function finish(id: string) {
 
 <template>
   <section class="item-form-shell">
-    <q-btn flat color="primary" icon="arrow_back" label="返回" class="page-back" :to="editing ? '/me/items' : '/items'" />
+    <PageBack :fallback="editing ? { name: 'item-detail', params: { id: route.params.id } } : '/items'" />
     <div>
       <h1>{{ editing ? '编辑拾获物' : '发布拾获物' }}</h1>
       <p class="page-copy">填写物品特征与领取信息，方便失主核对。</p>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../../components/PageBack.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ItemPhoto from '../../components/ItemPhoto.vue'
@@ -261,10 +262,7 @@ onMounted(load)
 
 <template>
   <section class="match-page">
-    <RouterLink class="button secondary" :to="returnTo">
-      <q-icon name="arrow_back" size="20px" />
-      返回
-    </RouterLink>
+    <PageBack :fallback="returnTo" />
     <h1>{{ id ? '编辑寻物登记' : '登记寻物' }}</h1>
     <p v-if="loading" class="card state-card" role="status">正在加载表单…</p>
     <div v-else-if="loadFailure" class="card state-card">

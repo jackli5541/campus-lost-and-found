@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
-import type { RouteDraft } from './assistantApi'
+import type { ChatToolResult } from './assistantApi'
 
 export interface RouteFields {
   areaId: number | null
@@ -33,4 +33,4 @@ export function registerAssistantForm(target: Target) {
   })
 }
 
-export type AssistantResult = { type: 'description'; description: string } | { type: 'route'; draft: RouteDraft }
+export type AssistantResult = ChatToolResult

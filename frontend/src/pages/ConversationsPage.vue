@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../components/PageBack.vue'
 import { onMounted } from 'vue'
 import ListLoading from '../components/ListLoading.vue'
 import SocialAvatar from '../components/SocialAvatar.vue'
@@ -17,6 +18,7 @@ onMounted(() => load())
 
 <template>
   <section class="social-page">
+    <PageBack fallback="/me" />
     <div class="social-heading">
       <h1>我的留言</h1>
       <q-btn v-if="entries.length" flat color="primary" icon="sync" label="刷新" :disabled="loading" @click="load()" />

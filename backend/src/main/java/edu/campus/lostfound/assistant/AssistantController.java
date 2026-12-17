@@ -2,6 +2,8 @@ package edu.campus.lostfound.assistant;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.campus.lostfound.common.ApiFailure;
+import edu.campus.lostfound.identity.IdentityModels.CurrentActor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import edu.campus.lostfound.common.ApiResponses;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -51,15 +53,15 @@ class AssistantController {
     @PostMapping(path = "/chat", consumes = "multipart/form-data")
     ApiResponses.Success<AssistantAgent.Reply> chat(@RequestPart("turn") AssistantAgent.Input input,
                                                      @RequestPart(value = "file", required = false) MultipartFile file,
-                                                     HttpServletRequest request) {
+                                                     HttpServletRequest request, @AuthenticationPrincipal CurrentActor actor) {
         requireConsent(input.consent());
-        return ApiResponses.success(request, agent.reply(input, file));
+        return ApiResponses.success(request, agent.reply(input, file, actor.userId()));
     }
 
     @PostMapping(path = "/chat/stream", consumes = "multipart/form-data", produces = "application/x-ndjson")
     void streamChat(@RequestPart("turn") AssistantAgent.Input input,
                     @RequestPart(value = "file", required = false) MultipartFile file,
-                    HttpServletResponse response) throws IOException {
+                    HttpServletResponse response, @AuthenticationPrincipal CurrentActor actor) throws IOException {
         requireConsent(input.consent());
         response.setContentType("application/x-ndjson");
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -77,8 +79,8 @@ class AssistantController {
         try {
             Map<String, Object> terminal;
             try {
-                var reply = agent.reply(input, file, text -> write.accept(Map.of("type", "delta", "text", text)),
-                        () -> write.accept(Map.of("type", "tools")));
+                var reply = agent.reply(input, file, actor.userId(), text -> write.accept(Map.of("type", "delta", "text", text)),
+                        names -> write.accept(Map.of("type", "tools", "names", names)));
                 terminal = Map.of("type", "done", "reply", reply);
             } catch (ApiFailure failure) {
                 terminal = Map.of("type", "error", "status", failure.status(), "code", failure.code(),

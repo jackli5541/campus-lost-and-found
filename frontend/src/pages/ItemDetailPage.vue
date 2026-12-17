@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../components/PageBack.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { sharedItemStyle } from '../features/item-browse/itemTransitions'
@@ -26,10 +27,6 @@ const failure = ref('')
 const unavailable = ref(false)
 const arrivingCard = useItemFeed().items.find(item => item.id === props.id)
 const preview = computed(() => detail.value ?? (loading.value ? arrivingCard : undefined))
-const previous = window.history.state?.back
-const listPaths = ['/map', '/me/items', '/me/comments']
-const fromReport = typeof previous === 'string' && /^\/me\/reports\/[^/]+$/.test(previous)
-const back = fromReport || listPaths.includes(previous) ? previous : '/items'
 
 async function load() {
   loading.value = true
@@ -90,7 +87,7 @@ onMounted(load)
 
 <template>
   <section class="item-detail">
-    <q-btn flat color="primary" icon="arrow_back" label="返回列表" class="page-back" :to="back" />
+    <PageBack fallback="/items" />
     <q-card v-if="failure" flat bordered class="state-card">
       <h1 v-if="unavailable">{{ failure }}</h1>
       <p v-else role="alert">{{ failure }}</p>

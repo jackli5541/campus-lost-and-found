@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../components/PageBack.vue'
 import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, errorMessage } from '../services/api'
@@ -55,7 +56,11 @@ async function submit() {
       const target = route.query.next
       if (typeof target === 'string' && target.startsWith('/') && !target.startsWith('//')
           && (router.resolve(target).meta.private || router.resolve(target).name === 'item-detail')) {
-        await router.replace(target)
+        if (router.options.history.state.back === router.resolve(target).fullPath) {
+          router.back()
+        } else {
+          await router.replace(target)
+        }
       } else {
         await router.replace({ name: 'items' })
       }
@@ -77,6 +82,7 @@ async function submit() {
 <template>
   <section class="auth-shell">
     <q-card flat class="auth-intro">
+      <PageBack fallback="/items" />
       <q-icon name="local_offer" size="30px" />
       <h1>{{ registering ? '创建账号' : '登录校园失物招领' }}</h1>
       <p>{{ registering ? '注册后即可发布拾获物、留言和认领。' : '登录后即可管理发布、查看留言与认领进度。' }}</p>

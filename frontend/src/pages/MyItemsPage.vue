@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../components/PageBack.vue'
 import { onMounted, ref } from 'vue'
 import ListLoading from '../components/ListLoading.vue'
 import ItemTile from '../components/ItemTile.vue'
@@ -130,6 +131,7 @@ async function change() {
 
 <template>
   <section class="managed-items">
+    <PageBack fallback="/me" />
     <div class="managed-heading">
       <h1>我的发布</h1>
       <q-btn unelevated color="primary" icon="add" label="发布拾获物" to="/items/new" />

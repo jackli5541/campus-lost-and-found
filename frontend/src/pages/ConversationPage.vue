@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageBack from '../components/PageBack.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import ItemPhoto from '../components/ItemPhoto.vue'
 import ListLoading from '../components/ListLoading.vue'
@@ -58,7 +59,7 @@ function retryHistory() {
   <section class="social-page thread">
     <q-card flat bordered class="thread-context">
       <q-toolbar>
-        <q-btn flat round icon="arrow_back" :to="{ name: 'conversations' }" aria-label="返回我的留言" />
+        <PageBack :fallback="{ name: 'conversations' }" />
         <SocialAvatar v-if="peer" :person="peer" />
         <q-toolbar-title><h1>{{ peer?.nickname ?? '留言会话' }}</h1></q-toolbar-title>
       </q-toolbar>
