@@ -1,3 +1,10 @@
+{
+	default_sni {$SITE_HOST}
+	servers {
+		protocols h1 h2
+	}
+}
+
 (internal_tls) {
 	tls internal
 }
@@ -6,8 +13,13 @@
 	tls {
 		issuer acme https://acme-v02.api.letsencrypt.org/directory {
 			profile shortlived
+			disable_tlsalpn_challenge
 		}
 	}
+}
+
+http://{$SITE_HOST} {
+	redir {$APP_ORIGIN}{uri} permanent
 }
 
 {$SITE_ADDRESS} {

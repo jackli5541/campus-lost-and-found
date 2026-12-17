@@ -53,12 +53,20 @@ services:
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN in .env}
       TLS_MODE: ${TLS_MODE:-internal_tls}
       AMAP_SECURITY_CODE: ${AMAP_SECURITY_CODE:-}
+    command:
+      - /bin/sh
+      - -c
+      - |
+        export SITE_HOST="$${SITE_ADDRESS#*://}"
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     ports:
       - "${WEB_HTTP_BIND:-80}:80"
       - "${WEB_HTTPS_BIND:-443}:443"
     volumes:
+      - ./frontend/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
