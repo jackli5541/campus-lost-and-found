@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
-import { itemApi, type ItemCard, type ItemDetail, type Category, formatTime } from '../services/items'
-import { noticeApi, type PublicNotice, lostDate } from '../services/notices'
-import { errorMessage } from '../services/api'
+import { itemApi, type ItemDetail, type Category, formatTime } from '../services/items'
+import { lostDate } from '../services/notices'
+import { api, errorMessage } from '../services/api'
 import ItemPhoto from '../components/ItemPhoto.vue'
 import GlassSurface from '../components/GlassSurface.vue'
 import { distanceMeters, locateCurrentPosition, type MapPosition } from '../features/item-browse/mapLocation'
@@ -12,6 +12,7 @@ type Point = MapPosition & {
   id: string; type: 'lost' | 'found'; title: string; text: string; href: string
   image?: string; categoryId?: number | null; publishedAt: string
   area?: string; publisher?: string; tags?: string[]; lostPeriod?: string
+  lostFromDate?: string | null; lostToDate?: string | null
 }
 const pointKey = (point: Point) => point.type + ':' + point.id
 const campusCenter: [number, number] = [120.7048, 27.9249]
@@ -26,12 +27,8 @@ const locating = ref(false)
 const locationMessage = ref('')
 const locationError = ref(false)
 const categoryName = (id?: number | null) => categories.value.find(c => c.id === id)?.label || '未分类'
-const filtered = computed(() => {
-  const q = (keyword.value ?? '').trim().toLowerCase()
-  return points.value.filter(p => (filter.value === 'all' || p.type === filter.value)
-    && (category.value === null || p.categoryId === category.value)
-    && (!q || [p.title, p.text, p.area, categoryName(p.categoryId), ...(p.tags ?? [])].some(value => value?.toLowerCase().includes(q))))
-})
+const filtered = computed(() => points.value.filter(p => filter.value === 'all' || p.type === filter.value))
+const truncated = ref(false)
 const sorted = computed(() => [...filtered.value].sort((a,b) => sort.value === 'near' && currentLocation.value
   ? distanceMeters(currentLocation.value,a) - distanceMeters(currentLocation.value,b)
   : Date.parse(b.publishedAt) - Date.parse(a.publishedAt)))
@@ -54,6 +51,11 @@ let locationMarker: AMap.Marker | undefined
 let disposed = false
 let timer: number | undefined
 let detailRequest = 0
+let loadTimer: number | undefined
+let request: AbortController | undefined
+let lastQuery = ''
+let viewRevision = 0
+const fallbackBounds = { south: 27.89, north: 27.96, west: 120.66, east: 120.75 }
 const counts = computed(() => ({
   all: points.value.length,
   lost: points.value.filter(p => p.type === 'lost').length,
@@ -98,7 +100,11 @@ function refresh() {
   if (markers.length) map.remove(markers)
   const locations = new Map<string, Point[]>()
   for (const point of filtered.value) {
-    const location = `${point.longitude.toFixed(6)},${point.latitude.toFixed(6)}`
+    const zoom = map.getZoom()
+    // Group nearby markers at wider zoom levels; preserve exact locations at campus detail.
+    const cell = zoom < 16 ? 360 / (2 ** zoom * 8) : 0
+    const location = cell ? `${Math.floor(point.longitude / cell)},${Math.floor(point.latitude / cell)}`
+      : `${point.longitude.toFixed(6)},${point.latitude.toFixed(6)}`
     const same = locations.get(location) ?? []
     same.push(point)
     locations.set(location, same)
@@ -117,30 +123,48 @@ function refresh() {
   })
   if (markers.length) map.add(markers)
 }
-watch(filtered, () => { closeDetails(); refresh() })
+watch(filtered, refresh)
 
-async function load() {
+function scheduleLoad() {
+  window.clearTimeout(loadTimer)
+  ++viewRevision
+  request?.abort()
+  loadTimer = window.setTimeout(() => void load(false), 250)
+}
+watch([keyword, category, filter], () => { closeDetails(); scheduleLoad() })
+
+async function load(force = true) {
+  if (disposed) return
+  window.clearTimeout(loadTimer)
+  const bounds = ready.value && map ? map.getBounds() : undefined
+  const sw = bounds?.getSouthWest()
+  const ne = bounds?.getNorthEast()
+  const viewport = sw && ne ? { south: Math.max(-90, sw.getLat()), north: Math.min(90, ne.getLat()),
+    west: Math.max(-180, sw.getLng()), east: Math.min(180, ne.getLng()) } : fallbackBounds
+  const query = new URLSearchParams(Object.entries(viewport).map(([name, value]) => [name, value.toFixed(5)]))
+  query.set('q', (keyword.value ?? '').trim())
+  query.set('type', filter.value)
+  if (category.value !== null) query.set('categoryId', String(category.value))
+  const path = '/map/points?' + query
+  if (!force && path === lastQuery && !failure.value) { loading.value = false; refresh(); return }
+  request?.abort()
+  const controller = new AbortController()
+  request = controller
+  const revision = ++viewRevision
   loading.value = true
   failure.value = ''
   try {
-    const found: ItemCard[] = [], lost: PublicNotice[] = []
-    const collectFound = async () => { let cursor: string | null = null; do { const page = await itemApi.list({ q: '', areaId: null }, cursor, 50); found.push(...page.items); cursor = page.nextCursor } while (cursor && !disposed) }
-    const collectLost = async () => { let cursor: string | undefined; do { const page = await noticeApi.list({ q: '', categoryId: null, areaId: null }, cursor); lost.push(...page.items); cursor = page.nextCursor ?? undefined } while (cursor && !disposed) }
-    await Promise.all([collectFound(), collectLost()])
-    if (disposed) return
-    points.value = [
-      ...found.filter(p => p.status === 'OPEN' && p.latitude != null && p.longitude != null).map(p => ({
-        id: p.id, type: 'found' as const, title: p.name, text: p.description, latitude: p.latitude!, longitude: p.longitude!,
-        href: '/items/' + p.id, image: p.coverUrl, categoryId: p.categoryId, publishedAt: p.publishedAt, area: p.area?.label, publisher: p.publisher?.nickname,
-      })),
-      ...lost.filter(p => p.latitude != null && p.longitude != null).map(p => ({
-        id: p.id, type: 'lost' as const, title: p.title, text: p.description, latitude: p.latitude!, longitude: p.longitude!,
-        href: '/notices/' + p.id, categoryId: p.category.id, publishedAt: p.publishedAt, area: p.area?.label,
-        publisher: p.publisher?.nickname, tags: p.publicTags, lostPeriod: lostDate(p.lostFromDate, p.lostToDate),
-      })),
-    ]
-  } catch (e) { failure.value = errorMessage(e) }
-  finally { loading.value = false }
+    const result = await api<{ points: Point[]; truncated: boolean }>(path, 'GET', undefined, undefined, undefined, { signal: controller.signal })
+    if (disposed || revision !== viewRevision) return
+    points.value = result.points.map(point => ({ ...point, lostPeriod: point.type === 'lost'
+      ? lostDate(point.lostFromDate ?? null, point.lostToDate ?? null) : undefined }))
+    truncated.value = result.truncated
+    lastQuery = path
+  } catch (e) {
+    if (!disposed && revision === viewRevision && !controller.signal.aborted) failure.value = errorMessage(e)
+  } finally {
+    if (!disposed && revision === viewRevision) loading.value = false
+  }
 }
 function fitMarkers() {
   if (!ready.value || !map) return
@@ -176,26 +200,27 @@ async function locateMe() {
 }
 
 onMounted(async () => {
-  void load()
   void itemApi.categories().then(value => { categories.value = value }).catch(() => {})
-  if (!key) { mapFailure.value = true; return }
-  timer = window.setTimeout(() => { if (!ready.value) mapFailure.value = true }, 12000)
+  if (!key) { mapFailure.value = true; void load(); return }
+  timer = window.setTimeout(() => { if (!ready.value) { mapFailure.value = true; void load() } }, 12000)
   try {
     Object.assign(window, { _AMapSecurityConfig: { serviceHost: window.location.origin + '/_AMapService' } })
     sdk = await AMapLoader.load({ key, version: '2.0' })
     if (disposed || !container.value) return
     map = new sdk.Map(container.value, { center: campusCenter, zoom: 16, viewMode: '2D' })
-    map.on('complete', () => { window.clearTimeout(timer); ready.value = true; mapFailure.value = false; refresh() })
-  } catch { if (!disposed) mapFailure.value = true }
+    map.on('complete', () => { window.clearTimeout(timer); ready.value = true; mapFailure.value = false; void load(false) })
+    map.on('moveend', scheduleLoad)
+    map.on('zoomend', scheduleLoad)
+  } catch { if (!disposed) { mapFailure.value = true; void load() } }
 })
-onBeforeUnmount(() => { disposed = true; ++detailRequest; window.clearTimeout(timer); map?.destroy() })
+onBeforeUnmount(() => { disposed = true; ++detailRequest; ++viewRevision; request?.abort(); window.clearTimeout(timer); window.clearTimeout(loadTimer); map?.destroy() })
 </script>
 
 <template>
   <section class="campus-map-page">
     <div class="map-heading">
       <div><h1>校园失物招领地图</h1><p class="muted">温州大学茶山校区 · 查看实际遗失和拾获地点</p></div>
-      <q-btn unelevated round icon="refresh" class="glass-surface glass-surface--raised" aria-label="刷新地图数据" :loading="loading" @click="load" />
+      <q-btn unelevated round icon="refresh" class="glass-surface glass-surface--raised" aria-label="刷新地图数据" :loading="loading" @click="load()" />
     </div>
     <GlassSurface class="map-search">
       <q-input v-model="keyword" outlined dense clearable label="搜索物品、特征或区域" maxlength="100">
@@ -212,7 +237,7 @@ onBeforeUnmount(() => { disposed = true; ++detailRequest; window.clearTimeout(ti
       <div ref="container" class="campus-map-canvas" aria-label="失物招领标记地图" />
       <div class="map-controls" aria-label="地图操作">
         <q-btn round unelevated class="glass-surface glass-surface--raised" text-color="primary" icon="my_location" aria-label="定位当前位置" title="定位当前位置" :disable="!ready" :loading="locating" @click="locateMe" />
-        <q-btn round unelevated class="glass-surface glass-surface--raised" text-color="primary" icon="filter_center_focus" aria-label="查看全部标点" title="查看全部标点" :disable="!ready" @click="fitMarkers" />
+        <q-btn round unelevated class="glass-surface glass-surface--raised" text-color="primary" icon="filter_center_focus" aria-label="查看当前标点" title="查看当前标点" :disable="!ready" @click="fitMarkers" />
         <q-btn round unelevated class="glass-surface glass-surface--raised" text-color="primary" icon="school" aria-label="回到校园" title="回到校园" :disable="!ready" @click="backToCampus" />
         <GlassSurface raised class="zoom-controls">
           <q-btn flat color="primary" icon="add" aria-label="放大地图" :disable="!ready" @click="zoom(1)" />
@@ -225,9 +250,10 @@ onBeforeUnmount(() => { disposed = true; ++detailRequest; window.clearTimeout(ti
     <p v-if="locationMessage" :role="locationError ? 'alert' : 'status'" :class="locationError ? 'error-banner' : 'muted'">{{ locationMessage }}</p>
     <p v-if="mapFailure" role="alert" class="error-banner">地图暂不可用，仍可浏览下方已标记的公开信息。</p>
     <p v-if="loading" role="status">正在加载标记…</p>
-    <div v-if="failure" role="alert">{{ failure }} <q-btn flat label="重试" @click="load" /></div>
+    <p v-if="truncated" role="status" class="muted">当前范围最多显示 200 条最新信息，请放大地图或缩小搜索条件查看更多。</p>
+    <div v-if="failure" role="alert">{{ failure }} <q-btn flat label="重试" @click="load()" /></div>
     <div class="map-results-heading">
-      <div><h2>{{ currentLocation ? '附近物品' : '地图物品' }}</h2><p class="muted">{{ filtered.length }} 条公开信息</p></div>
+      <div><h2>{{ currentLocation ? '附近物品' : '地图物品' }}</h2><p class="muted">当前范围 {{ filtered.length }} 条公开信息</p></div>
       <q-btn-toggle v-if="currentLocation" v-model="sort" no-caps unelevated toggle-color="primary" color="white" text-color="primary"
         :options="[{ label: '最近', value: 'near' }, { label: '最新', value: 'new' }]" />
     </div>

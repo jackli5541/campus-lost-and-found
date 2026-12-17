@@ -7,7 +7,7 @@ const source = computed(() => {
   if (!props.eager && props.src && /^\/api\/v1\/media\/[0-9a-f-]{36}\/content$/i.test(props.src)) {
     return props.src + '?size=thumbnail'
   }
-  return props.src
+  return props.src ?? undefined
 })
 watch(source, () => { failed.value = false })
 </script>
@@ -23,3 +23,4 @@ watch(source, () => { failed.value = false })
     <q-icon name="image_not_supported" size="28px" />
   </div>
 </template>
+

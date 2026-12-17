@@ -1,6 +1,6 @@
 import { IconSet, Quasar } from 'quasar'
 import materialSymbolsOutlined from 'quasar/icon-set/material-symbols-outlined'
-import '@quasar/extras/material-symbols-outlined/material-symbols-outlined.css'
+import './css/material-symbols.css'
 import 'quasar/src/css/index.sass'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
@@ -33,3 +33,4 @@ app.use(pinia)
 app.use(router)
 app.mount('#app')
 void useAuthStore(pinia).restore()
+
