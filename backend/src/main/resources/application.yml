@@ -1,0 +1,41 @@
+server:
+  address: ${API_ADDRESS:127.0.0.1}
+  port: ${API_PORT:8080}
+  servlet:
+    session:
+      tracking-modes: cookie
+spring:
+  datasource:
+    url: ${JDBC_URL:jdbc:postgresql://127.0.0.1:5432/campus_lost_found}
+    username: ${DB_USER:campus}
+    password: ${DB_PASSWORD:}
+  flyway:
+    url: ${JDBC_URL:jdbc:postgresql://127.0.0.1:5432/campus_lost_found}
+    user: ${MIGRATION_DB_USER:${DB_USER:campus}}
+    password: ${MIGRATION_DB_PASSWORD:${DB_PASSWORD:}}
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+app:
+  proof-key: ${APP_PROOF_KEY:}
+  match-job-delay-ms: ${MATCH_JOB_DELAY_MS:2000}
+  match-worker-enabled: ${MATCH_WORKER_ENABLED:true}
+  origin: ${APP_ORIGIN:http://localhost:5173}
+  media-directory: ${MEDIA_DIRECTORY:./campus-media}
+  media-cleanup-enabled: ${MEDIA_CLEANUP_ENABLED:true}
+  media-cleanup-delay-ms: ${MEDIA_CLEANUP_DELAY_MS:300000}
+  identity:
+    challenge-limit: ${AUTH_CHALLENGE_LIMIT:60}
+    source-limit: ${AUTH_SOURCE_LIMIT:30}
+    account-limit: ${AUTH_ACCOUNT_LIMIT:10}
+    private-jwk-path: ${AUTH_PRIVATE_JWK_PATH:}
+  assistant:
+    api-base: ${ASSISTANT_API_BASE:}
+    api-key: ${ASSISTANT_API_KEY:}
+    vision-model: ${ASSISTANT_VISION_MODEL:}
+    route-model: ${ASSISTANT_ROUTE_MODEL:}
+    speech-model: ${ASSISTANT_SPEECH_MODEL:}

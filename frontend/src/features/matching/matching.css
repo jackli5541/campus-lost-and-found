@@ -1,0 +1,64 @@
+.match-page {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  max-width: 740px;
+  margin-inline: auto;
+}
+
+.match-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: clamp(16px, 4vw, 24px);
+}
+
+.match-heading,
+.match-actions,
+.match-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.match-heading {
+  justify-content: space-between;
+}
+
+.match-page > .button,
+.match-panel > .button {
+  justify-self: start;
+}
+
+.match-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 14px;
+  margin: 0;
+}
+
+.match-facts dt {
+  color: var(--muted);
+}
+
+.match-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.match-badges span {
+  padding: 3px 8px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--primary);
+}
+
+.match-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

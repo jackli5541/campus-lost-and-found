@@ -1,0 +1,69 @@
+.social-page,
+.social-panel,
+.social-form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.social-page {
+  max-width: 720px;
+  margin-inline: auto;
+}
+
+.social-panel {
+  padding: clamp(15px, 4vw, 23px);
+}
+
+.social-page > .button,
+.social-panel > .button,
+.social-form > .button {
+  justify-self: start;
+}
+
+.social-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.social-meta,
+.social-actions,
+.social-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.social-heading {
+  justify-content: space-between;
+}
+
+.social-meta {
+  overflow-wrap: anywhere;
+}
+
+.social-meta time {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.social-body {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.social-link {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  color: var(--primary);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -1,0 +1,12 @@
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.env.local
+/frontend/.env.*.local
+/backend/target/
+/.env
+/.local/
+/campus-media/
+/backend/campus-media/
+*.log
+/.idea/
+/.vscode/
