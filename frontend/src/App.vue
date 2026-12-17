@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { defineAsyncComponent, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
-import AssistantPanel from './features/assistant/AssistantPanel.vue'
+const AssistantPanel = defineAsyncComponent(() => import('./features/assistant/AssistantPanel.vue'))
 import { useAssistantStore } from './features/assistant/assistantStore'
 import { useAuthStore } from './stores/auth'
 
 const auth = useAuthStore()
 const assistant = useAssistantStore()
+const assistantMounted = ref(assistant.open)
+watch(() => assistant.open, open => { if (open) assistantMounted.value = true })
 const route = useRoute()
 const router = useRouter()
 
@@ -21,7 +23,7 @@ watch(
 </script>
 
 <template>
-  <header class="site-header">
+  <header class="site-header glass-app-header" :class="{ 'items-home-header': route.name === 'items' }">
     <q-toolbar class="site-header-inner">
       <q-btn flat no-caps to="/items" class="q-pa-none" aria-label="温州大学校园失物招领首页">
         <span class="brand"><img class="brand-emblem" src="/branding/wzu-icon.png" alt="" /><span class="brand-text"><span class="brand-school">温州大学</span><span>校园失物招领</span></span></span>
@@ -29,16 +31,18 @@ watch(
       <q-space />
       <div class="header-tools">
         <q-btn v-if="auth.status === 'guest' && !route.meta.guests" flat round icon="login" to="/login"
+          class="glass-surface glass-surface--raised"
           aria-label="登录"><q-tooltip>登录</q-tooltip></q-btn>
         <q-btn v-if="route.name === 'items' || route.name === 'map'" flat round icon="forum"
+          class="glass-surface glass-surface--raised"
           :to="{ name: 'conversations' }" aria-label="我的留言"><q-tooltip>我的留言</q-tooltip></q-btn>
       </div>
     </q-toolbar>
   </header>
 
-  <div class="app-workspace" :class="{ 'with-assistant': assistant.open }">
+  <div class="app-workspace" :class="{ 'with-assistant': assistant.open, 'items-home-workspace': route.name === 'items' }">
     <main class="main-content">
-      <q-card v-if="route.meta.private && auth.status !== 'user'" flat bordered class="state-card">
+      <q-card v-if="route.meta.private && auth.status !== 'user'" flat bordered class="state-card glass-surface">
         <template v-if="auth.status === 'unknown'">
           <q-skeleton width="60%" type="text" />
           <p role="status">正在恢复登录状态…</p>
@@ -50,23 +54,23 @@ watch(
       </q-card>
       <RouterView v-else :key="route.path" />
     </main>
-    <AssistantPanel />
+    <AssistantPanel v-if="assistantMounted" />
   </div>
 
-  <nav class="bottom-nav" aria-label="主导航">
-    <div class="bottom-nav-inner">
+  <nav class="bottom-nav glass-app-nav" aria-label="主导航">
+    <div class="bottom-nav-inner glass-surface glass-surface--raised">
       <q-tabs align="justify" active-color="accent-ink" indicator-color="transparent" no-caps>
         <q-route-tab to="/items" icon="inventory_2" label="招领" @click="assistant.open = false" />
         <q-route-tab to="/notices" icon="campaign" label="寻物" @click="assistant.open = false" />
       </q-tabs>
-      <q-btn flat stack no-caps icon="auto_awesome" label="寻物助手" class="assistant-nav"
-        :class="{ 'assistant-nav--open': assistant.open }" aria-controls="assistant-panel"
-        :aria-expanded="assistant.open" @click="assistant.open = true" />
       <q-tabs align="justify" active-color="accent-ink" indicator-color="transparent" no-caps>
         <q-route-tab exact to="/map" icon="map" label="地图" @click="assistant.open = false" />
         <q-route-tab to="/me" icon="person_outline" label="我的" @click="assistant.open = false" />
       </q-tabs>
     </div>
+    <q-btn round stack no-caps unelevated icon="auto_awesome" label="寻物助手" class="assistant-nav glass-surface glass-surface--raised"
+      :class="{ 'assistant-nav--open': assistant.open }" aria-label="寻物助手" aria-controls="assistant-panel"
+      :aria-expanded="assistant.open" @click="assistant.open = !assistant.open" />
   </nav>
 </template>
 

@@ -1,0 +1,131 @@
+:root {
+  --glass-ink: #1d1d1f;
+  --glass-muted: #55555a;
+  --glass-accent: #0062cc;
+  --glass-canvas: radial-gradient(circle at 8% 30%, #bcd3ff 0, transparent 45%),
+    radial-gradient(circle at 95% 52%, #f7c6de 0, transparent 45%),
+    radial-gradient(circle at 20% 85%, #bfebd9 0, transparent 45%), #eef0f8;
+  --glass-gradient: linear-gradient(135deg, rgb(255 255 255 / 70%), rgb(255 255 255 / 22%) 45%, rgb(255 255 255 / 45%));
+  --glass-shadow: inset 1.5px 1.5px 0 rgb(255 255 255 / 95%), inset -1px -1px 0 rgb(255 255 255 / 70%),
+    inset 0 0 14px rgb(255 255 255 / 40%), 0 12px 26px rgb(20 30 70 / 18%);
+  --glass-raised-gradient: linear-gradient(135deg, rgb(255 255 255 / 72%), rgb(255 255 255 / 28%) 45%, rgb(255 255 255 / 50%));
+  --glass-raised-shadow: inset 1.5px 1.5px 0 rgb(255 255 255 / 95%), inset -1px -1px 0 rgb(255 255 255 / 75%),
+    inset 0 0 14px rgb(255 255 255 / 45%), 0 10px 30px rgb(20 30 70 / 18%);
+  --ios-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --ink: var(--glass-ink);
+  --muted: var(--glass-muted);
+  --primary: var(--glass-accent);
+  --q-primary: #0062cc;
+  --q-secondary: #1d1d1f;
+  --assistant-gradient: linear-gradient(135deg, #0062cc, #4b89df);
+  --nav-height: 82px;
+}
+
+/* Keep text outside the backdrop-filter layer for sharp glyph rendering. */
+.glass-surface {
+  --glass-filter: blur(16px) saturate(200%);
+  --glass-surface-gradient: var(--glass-gradient);
+  --glass-surface-shadow: var(--glass-shadow);
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  border-radius: var(--glass-radius, 26px);
+  color: var(--glass-ink);
+}
+.glass-surface::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: #fff;
+  box-shadow: var(--glass-surface-shadow);
+}
+.glass-surface--raised {
+  --glass-filter: blur(18px) saturate(200%);
+  --glass-surface-gradient: var(--glass-raised-gradient);
+  --glass-surface-shadow: var(--glass-raised-shadow);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-surface::after {
+    background: var(--glass-surface-gradient);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+}
+
+/* All routes share the home palette and typography. */
+body {
+  background: var(--glass-canvas) fixed;
+  color: var(--glass-ink);
+  min-height: 100dvh;
+}
+.glass-app-header.site-header {
+  position: relative;
+  background: transparent;
+  border: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.glass-app-header .site-header-inner { min-height: 62px; padding: 10px 20px 0; gap: 8px; }
+.glass-app-header .brand { gap: 7px; font-size: 12px; min-height: 40px; }
+.glass-app-header .brand-emblem { width: 36px; height: 36px; }
+.glass-app-header .brand-school { font-size: 12px; color: var(--glass-muted); }
+.glass-app-header .header-tools { gap: 8px; }
+.glass-app-header .header-tools .glass-surface { --glass-radius: 22px; width: 44px; min-height: 44px; padding: 0; color: var(--glass-ink); }
+.glass-app-header .header-tools .q-icon { font-size: 20px; }
+.app-workspace .main-content { padding: 14px 20px calc(98px + env(safe-area-inset-bottom, 0px)); }
+.glass-app-nav.bottom-nav { display: flex; align-items: center; justify-content: center; gap: 10px; inset: auto 16px calc(16px + env(safe-area-inset-bottom, 0px)); padding: 0; border: 0; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.glass-app-nav .bottom-nav-inner { --glass-radius: 31px; flex: 0 1 420px; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 0; padding: 4px; min-width: 0; height: 62px; }
+.glass-app-nav .q-tabs__content { gap: 0; }
+.glass-app-nav .q-tabs__arrow { display: none; }
+.glass-app-nav .q-tab { flex: 1 1 0; min-width: 0; }
+.glass-app-nav a.q-tab { border-radius: 28px; height: 54px; min-height: 54px; padding: 0; color: var(--glass-ink); }
+.glass-app-nav .q-tab__content { min-width: 0; padding: 0; }
+.glass-app-nav .q-icon { font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24; color: #1d1d1f; }
+.glass-app-nav .q-tab__label { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.glass-app-nav .q-tab--active { background: rgb(120 120 128 / 16%); color: var(--glass-ink) !important; }
+.glass-app-nav.bottom-nav > .assistant-nav { --glass-radius: 50%; border-radius: 50%; flex: 0 0 62px; width: 62px; height: 62px; min-height: 62px; padding: 0; color: var(--glass-ink); font-size: 12px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.glass-app-nav.bottom-nav > .assistant-nav .q-btn__content { flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.glass-app-nav > .assistant-nav .q-icon { font-size: 24px; }
+.glass-app-nav > .assistant-nav--open { --glass-surface-gradient: linear-gradient(135deg, #e1ebfc, #c7d7f1); background: transparent; }
+@media (max-width: 359px) {
+  .glass-app-header .header-tools { gap: 4px; }
+  .glass-app-header .site-header-inner { padding-inline: 14px; }
+  .app-workspace .main-content { padding-inline: 14px; }
+  .glass-app-nav.bottom-nav { inset-inline: 10px; gap: 6px; }
+  .glass-app-nav .q-tab__label { font-size: 12px; }
+  .glass-app-nav.bottom-nav > .assistant-nav { flex-basis: 54px; width: 54px; height: 54px; min-height: 54px; max-width: 54px; font-size: 11px; }
+}
+@media (min-width: 1150px) {
+  :root { --nav-height: 0px; }
+  .glass-app-header .site-header-inner { padding: 18px 24px 0; }
+  .app-workspace .main-content { padding: 22px 24px 32px; }
+  .glass-app-nav.bottom-nav { inset: 0 auto 0 0; width: var(--ios-sidebar-width); flex-direction: column; justify-content: flex-start; align-items: stretch; padding: 24px 16px; }
+  .glass-app-nav .bottom-nav-inner { --glass-radius: 26px; flex: none; height: auto; padding: 8px; gap: 5px; }
+  .glass-app-nav a.q-tab { min-height: 48px; height: 48px; padding: 8px 12px; }
+  .glass-app-nav .q-tab__label { font-size: 15px; }
+  .glass-app-nav.bottom-nav > .assistant-nav { flex: none; align-self: flex-end; }
+}
+
+h1 { font-weight: 700; letter-spacing: 0; }
+h2 { font-weight: 650; }
+.q-btn, .button { font-weight: 600; border-radius: 22px; }
+.glass-surface.card, .glass-surface.q-card, .glass-surface.q-list { border-color: transparent; border-radius: var(--glass-radius, 26px); background: transparent; }
+.glass-surface.q-card--bordered, .glass-surface.q-list--bordered { border-color: transparent; }
+.glass-surface :where(.q-field--outlined .q-field__control, input:not([type='file']), textarea, select) { background: rgb(255 255 255 / 86%); }
+.glass-surface .q-field :is(input, textarea) { background: transparent; }
+.glass-surface .q-field--outlined .q-field__control::before { border-color: rgb(29 29 31 / 22%); }
+.glass-surface .q-field--outlined.q-field--error .q-field__control::before { border-color: var(--error); }
+.button.secondary { background: rgb(255 255 255 / 82%); border-color: rgb(29 29 31 / 14%); }
+.q-dialog__inner--bottom > .glass-surface { --glass-radius: 26px 26px 0 0; }
+.page-back.glass-surface { --glass-radius: 22px; min-height: 44px; padding-inline: 14px; }
+.glass-surface .q-item__section--main { min-width: 0; }
+dialog.glass-surface { position: fixed; border: 0; }
+.auth-form, .item-form, .report-form { --glass-radius: 26px; }
+.auth-intro .auth-school-logo { width: 150px; max-width: 100%; height: auto; }
+.glass-surface .upload-zone { border-radius: 18px; border-color: rgb(29 29 31 / 22%); background: rgb(255 255 255 / 56%); }
+.glass-surface .q-field--outlined .q-field__control { border-radius: 16px; }
+.auth-form .q-btn[type='submit'], .item-form .form-submit, .report-form .match-actions .primary { min-height: 52px; border-radius: 26px; }
+.q-dialog__inner > .glass-surface, dialog.glass-surface { --glass-surface-gradient: linear-gradient(135deg, rgb(255 255 255 / 92%), rgb(255 255 255 / 84%)); }

@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = defineProps<{ src?: string | null; alt: string; eager?: boolean; fit?: 'cover' | 'contain' }>()
 const failed = ref(false)
-watch(() => props.src, () => { failed.value = false })
+const source = computed(() => {
+  if (!props.eager && props.src && /^\/api\/v1\/media\/[0-9a-f-]{36}\/content$/i.test(props.src)) {
+    return props.src + '?size=thumbnail'
+  }
+  return props.src
+})
+watch(source, () => { failed.value = false })
 </script>
 
 <template>
-  <q-img v-if="src && !failed" :src="src" :alt="alt" :loading="eager ? 'eager' : 'lazy'"
+  <q-img v-if="src && !failed" :src="source" :alt="alt" :loading="eager ? 'eager' : 'lazy'"
     :fit="fit ?? (eager ? 'contain' : 'cover')" no-transition @error="failed = true">
     <template #loading>
       <div class="photo-placeholder"><q-icon name="image" size="28px" /></div>

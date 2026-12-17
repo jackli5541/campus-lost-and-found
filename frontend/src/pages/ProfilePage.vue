@@ -80,7 +80,7 @@ async function logout() {
 <template>
   <section v-if="auth.profile" class="profile-shell">
     <h1>个人信息</h1>
-    <q-card flat bordered class="profile-card">
+    <q-card flat bordered class="profile-card glass-surface">
       <div class="profile-summary">
         <input id="profile-avatar" ref="avatarInput" hidden type="file" accept="image/jpeg,image/png,image/webp"
           :disabled="saving || signingOut" @change="chooseAvatar" />
@@ -104,7 +104,7 @@ async function logout() {
         <span v-if="saved" class="saved-note" role="status">资料已保存</span>
       </q-form>
     </q-card>
-    <q-list bordered separator class="card profile-links">
+    <q-list bordered separator class="card profile-links glass-surface">
       <q-item v-for="section in privateSections" :key="section.path" clickable role="link" :to="section.path">
         <q-item-section avatar><q-icon :name="section.icon" color="primary" size="21px" /></q-item-section>
         <q-item-section>{{ section.label }}</q-item-section>

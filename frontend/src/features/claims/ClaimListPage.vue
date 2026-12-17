@@ -28,7 +28,7 @@ onMounted(() => load())
     <ul v-if="entries.length" class="match-list">
       <li v-for="entry in entries" :key="entry.id">
         <RouterLink
-          class="card match-panel"
+          class="card match-panel glass-surface"
           :to="{ name: 'claim-detail', params: { id: entry.id } }"
         >
           <div class="match-heading">
@@ -40,12 +40,12 @@ onMounted(() => load())
         </RouterLink>
       </li>
     </ul>
-    <p v-if="loading" class="card state-card" role="status">正在加载认领记录…</p>
-    <div v-else-if="failure" class="card state-card">
+    <p v-if="loading" class="card state-card glass-surface" role="status">正在加载认领记录…</p>
+    <div v-else-if="failure" class="card state-card glass-surface">
       <p role="alert">{{ failure }}</p>
       <button type="button" class="button secondary" @click="retry">重试</button>
     </div>
-    <p v-else-if="!entries.length" class="card state-card">暂无认领申请。</p>
+    <p v-else-if="!entries.length" class="card state-card glass-surface">暂无认领申请。</p>
     <button v-else-if="nextCursor" type="button" class="button secondary" @click="loadMore">加载更多</button>
   </section>
 </template>

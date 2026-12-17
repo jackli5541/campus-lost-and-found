@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSurface from '../../components/GlassSurface.vue'
 import PageBack from '../../components/PageBack.vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
@@ -141,13 +142,13 @@ onMounted(load)
   <section class="match-page">
     <PageBack :fallback="back" />
     <h1>认领申请详情</h1>
-    <p v-if="loading" class="card state-card" role="status">正在加载认领申请…</p>
-    <div v-else-if="failure" class="card state-card">
+    <p v-if="loading" class="card state-card glass-surface" role="status">正在加载认领申请…</p>
+    <div v-else-if="failure" class="card state-card glass-surface">
       <p role="alert">{{ failure }}</p>
       <button type="button" class="button secondary" @click="load">重试</button>
     </div>
     <template v-else-if="detail && summary">
-      <article class="card match-panel">
+      <GlassSurface as="article" class="match-panel">
         <div class="match-heading">
           <h2>{{ summary.itemName ?? '拾获物已下架' }}</h2>
           <strong>{{ claimStatusLabels[summary.claim.status] }}</strong>
@@ -194,8 +195,8 @@ onMounted(load)
           </button>
         </div>
         <p v-if="contactFailure" class="error-banner" role="alert">{{ contactFailure }}</p>
-      </article>
-      <section class="card match-panel" aria-labelledby="claim-timeline">
+      </GlassSurface>
+      <GlassSurface as="section" class="match-panel" aria-labelledby="claim-timeline">
         <h2 id="claim-timeline">处理记录</h2>
         <ol class="match-list">
           <li v-for="(event, index) in detail.timeline" :key="index" class="match-heading">
@@ -203,10 +204,10 @@ onMounted(load)
             <time :datetime="event.createdAt" class="muted">{{ formatTime(event.createdAt) }}</time>
           </li>
         </ol>
-      </section>
+      </GlassSurface>
     </template>
 
-    <dialog ref="dialog" class="item-dialog" aria-labelledby="claim-confirmation" @cancel.prevent="close">
+    <dialog ref="dialog" class="item-dialog glass-surface glass-surface--raised" aria-labelledby="claim-confirmation" @cancel.prevent="close">
       <form v-if="selection" @submit.prevent="submit">
         <h2 id="claim-confirmation">{{ claimActionLabels[selection] }}</h2>
         <p>{{ confirmations[selection] }}</p>

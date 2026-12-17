@@ -1,25 +1,25 @@
 import type { Pinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
-import AuthPage from './pages/AuthPage.vue'
-import ConversationPage from './pages/ConversationPage.vue'
-import ConversationsPage from './pages/ConversationsPage.vue'
-import MyCommentsPage from './pages/MyCommentsPage.vue'
+const AuthPage = () => import('./pages/AuthPage.vue')
+const ConversationPage = () => import('./pages/ConversationPage.vue')
+const ConversationsPage = () => import('./pages/ConversationsPage.vue')
+const MyCommentsPage = () => import('./pages/MyCommentsPage.vue')
 import ItemFeedPage from './pages/ItemFeedPage.vue'
-import CampusMapPage from './pages/CampusMapPage.vue'
-import ItemDetailPage from './pages/ItemDetailPage.vue'
-import ItemFormPage from './pages/ItemFormPage.vue'
-import MyItemsPage from './pages/MyItemsPage.vue'
-import ProfilePage from './pages/ProfilePage.vue'
-import SectionPage from './pages/SectionPage.vue'
-import ClaimApplyPage from './features/claims/ClaimApplyPage.vue'
-import ClaimDetailPage from './features/claims/ClaimDetailPage.vue'
-import ClaimListPage from './features/claims/ClaimListPage.vue'
-import ItemMatchesPage from './features/matching/ItemMatchesPage.vue'
-import LostReportDetailPage from './features/matching/LostReportDetailPage.vue'
-import LostReportFormPage from './features/matching/LostReportFormPage.vue'
-import LostReportsPage from './features/matching/LostReportsPage.vue'
-import LostNoticeFeedPage from './features/matching/LostNoticeFeedPage.vue'
-import LostNoticeDetailPage from './features/matching/LostNoticeDetailPage.vue'
+const CampusMapPage = () => import('./pages/CampusMapPage.vue')
+const ItemDetailPage = () => import('./pages/ItemDetailPage.vue')
+const ItemFormPage = () => import('./pages/ItemFormPage.vue')
+const MyItemsPage = () => import('./pages/MyItemsPage.vue')
+const ProfilePage = () => import('./pages/ProfilePage.vue')
+const SectionPage = () => import('./pages/SectionPage.vue')
+const ClaimApplyPage = () => import('./features/claims/ClaimApplyPage.vue')
+const ClaimDetailPage = () => import('./features/claims/ClaimDetailPage.vue')
+const ClaimListPage = () => import('./features/claims/ClaimListPage.vue')
+const ItemMatchesPage = () => import('./features/matching/ItemMatchesPage.vue')
+const LostReportDetailPage = () => import('./features/matching/LostReportDetailPage.vue')
+const LostReportFormPage = () => import('./features/matching/LostReportFormPage.vue')
+const LostReportsPage = () => import('./features/matching/LostReportsPage.vue')
+const LostNoticeFeedPage = () => import('./features/matching/LostNoticeFeedPage.vue')
+const LostNoticeDetailPage = () => import('./features/matching/LostNoticeDetailPage.vue')
 import { installItemTransitions } from './features/item-browse/itemTransitions'
 import { useItemFeed } from './stores/itemFeed'
 import { useAssistantStore } from './features/assistant/assistantStore'

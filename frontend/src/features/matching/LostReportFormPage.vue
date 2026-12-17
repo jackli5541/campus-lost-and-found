@@ -268,13 +268,13 @@ onMounted(load)
     <h1>{{ id ? '编辑寻物登记' : route.query.notice === '1' ? '发布寻物启事 · 第一步' : '登记寻物' }}</h1>
     <p v-if="route.query.notice === '1'" class="muted">先保存寻物登记，再核对公开启事。未经确认不会自动公开。</p>
     <p v-else-if="id" class="muted">已发布公开启事时，修改类别、地图位置、遗失日期和公开特征也会更新启事。</p>
-    <p v-if="loading" class="card state-card" role="status">正在加载表单…</p>
-    <div v-else-if="loadFailure" class="card state-card">
+    <p v-if="loading" class="card state-card glass-surface" role="status">正在加载表单…</p>
+    <div v-else-if="loadFailure" class="card state-card glass-surface">
       <p role="alert">{{ loadFailure }}</p>
       <button type="button" class="button secondary" @click="load">重试</button>
     </div>
-    <p v-else-if="readOnly" class="card state-card">当前登记状态无法编辑。</p>
-    <form v-else ref="form" class="card match-panel report-form" novalidate @submit.prevent="save">
+    <p v-else-if="readOnly" class="card state-card glass-surface">当前登记状态无法编辑。</p>
+    <form v-else ref="form" class="card match-panel report-form glass-surface" novalidate @submit.prevent="save">
       <fieldset :disabled="fieldsLocked">
         <div class="item-field">
           <span>物品照片（选填）</span>

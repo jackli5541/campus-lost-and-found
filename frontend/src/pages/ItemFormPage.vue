@@ -318,11 +318,11 @@ async function finish(id: string) {
       <p class="page-copy">填写物品特征与领取信息，方便失主核对。</p>
     </div>
     <ListLoading v-if="loading" label="正在加载表单" />
-    <q-card v-else-if="startupError" flat bordered class="state-card">
+    <q-card v-else-if="startupError" flat bordered class="state-card glass-surface">
       <p role="alert">{{ startupError }}</p>
       <q-btn outline color="primary" label="重试" @click="load()" />
     </q-card>
-    <q-form v-else class="card item-form" @submit.prevent="submit">
+    <q-form v-else class="card item-form glass-surface" @submit.prevent="submit">
       <q-banner v-if="failure" dense class="error-banner" role="alert">{{ failure }}</q-banner>
       <p v-if="draftStatus && !pending" class="muted" role="status">{{ draftStatus }}</p>
       <q-banner v-if="pending && !busy" dense class="notice" role="status">有一笔发布待核对，重试会沿用原提交标识。</q-banner>

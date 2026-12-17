@@ -9,7 +9,7 @@ defineEmits<{ select: [] }>()
 </script>
 
 <template>
-  <q-card :id="'item-' + item.id" flat tag="article" class="item-tile item-tag"
+  <q-card :id="'item-' + item.id" flat tag="article" class="item-tile item-tag glass-surface"
     :class="{ 'item-selected': selected, 'item-tag--claimed': item.status === 'CLAIMED' }">
     <q-item clickable role="link" :to="{ name: 'item-detail', params: { id: item.id } }" class="item-tile-main" @click="$emit('select')">
       <div class="item-tile-photo" :data-shared-photo="shared ? item.id : undefined"

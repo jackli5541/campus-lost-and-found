@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSurface from '../../components/GlassSurface.vue'
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import ItemPhoto from '../../components/ItemPhoto.vue'
@@ -68,7 +69,7 @@ onMounted(() => load())
 </script>
 
 <template>
-  <section class="card match-panel" aria-labelledby="candidate-heading">
+  <GlassSurface as="section" class="match-panel" aria-labelledby="candidate-heading">
     <div class="match-heading">
       <h2 id="candidate-heading">匹配线索</h2>
       <button type="button" class="button secondary" :disabled="loading || updating" @click="load()">
@@ -185,7 +186,7 @@ onMounted(() => load())
     >
       加载更多线索
     </button>
-  </section>
+  </GlassSurface>
 </template>
 
 <style scoped>

@@ -130,14 +130,14 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <q-card v-if="pending" flat bordered class="social-panel" aria-label="待确认留言">
+  <q-card v-if="pending" flat bordered class="social-panel glass-surface" aria-label="待确认留言">
     <p v-if="pending.input.body" class="social-body">{{ pending.input.body }}</p>
     <q-img v-if="pending.previewUrl" class="composer-preview" :src="pending.previewUrl" alt="待发送的图片" />
     <p class="muted" role="status">{{ pending.state === 'sending' ? '正在发送留言…' : '发送结果待确认' }}</p>
     <q-btn v-if="pending.state === 'uncertain'" outline color="primary" label="重试这条留言" @click="retry" />
   </q-card>
 
-  <q-form v-show="!pending" class="card composer-form" @submit.prevent="submit">
+  <q-form v-show="!pending" class="card composer-form glass-surface glass-surface--raised" @submit.prevent="submit">
     <div v-if="imagePreview" class="social-actions">
       <q-img class="composer-preview" :src="imagePreview" alt="待发送的图片预览" fit="contain" />
       <q-btn flat color="primary" :disabled="locked" label="移除图片" @click="removeImage" />
@@ -154,7 +154,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.composer-form { display: grid; gap: 8px; padding: 8px; background: white; }
+.composer-form { display: grid; gap: 8px; padding: 8px; background: transparent; --glass-radius: 24px; }
 .composer-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 4px; }
 .composer-row .q-field { min-width: 0; }
 .composer-row .q-btn { padding-inline: 10px; }

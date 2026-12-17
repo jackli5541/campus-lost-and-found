@@ -67,3 +67,10 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.thread-context.glass-surface { position: sticky; top: 12px; }
+.thread .thread-composer { background: transparent; }
+.conversation-list .q-item, .comments-list .q-item, .profile-links .q-item { padding-block: 12px; }
+.thread .q-message-text--received { background: rgb(255 255 255 / 90%) !important; }
+.thread .q-message-text--sent { background: #dceaff !important; }
+.profile-card .profile-form .q-btn { min-height: 48px; }

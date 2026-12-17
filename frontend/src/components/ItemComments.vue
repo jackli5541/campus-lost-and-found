@@ -58,7 +58,7 @@ onMounted(() => load())
 </script>
 
 <template>
-  <q-card flat bordered tag="section" class="social-panel" aria-labelledby="item-comments-heading">
+  <q-card flat bordered tag="section" class="social-panel glass-surface" aria-labelledby="item-comments-heading">
     <h2 id="item-comments-heading">评论</h2>
 
     <q-form v-if="auth.status === 'user'" class="social-form" @submit.prevent="postComment">

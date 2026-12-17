@@ -23,7 +23,7 @@ onMounted(() => load())
       <h1>我的留言</h1>
       <q-btn v-if="entries.length" flat color="primary" icon="sync" label="刷新" :disabled="loading" @click="load()" />
     </div>
-    <q-list v-if="entries.length" bordered separator class="card conversation-list">
+    <q-list v-if="entries.length" bordered separator class="card conversation-list glass-surface">
       <q-item v-for="conversation in entries" :key="conversation.id" clickable role="link"
         :to="{ name: 'conversation', params: { id: conversation.id } }">
         <q-item-section avatar><SocialAvatar :person="conversation.peer" /></q-item-section>
@@ -36,7 +36,7 @@ onMounted(() => load())
         <q-item-section side><q-icon name="chevron_right" size="22px" /></q-item-section>
       </q-item>
     </q-list>
-    <q-card v-if="!entries.length && !loading && !failure" flat bordered class="state-card">
+    <q-card v-if="!entries.length && !loading && !failure" flat bordered class="state-card glass-surface">
       <q-icon name="forum" size="28px" color="primary" /><p>暂无留言会话。</p>
       <q-btn outline color="primary" label="浏览拾获物" :to="{ name: 'items' }" />
       <q-btn flat color="primary" label="刷新会话" @click="load()" />

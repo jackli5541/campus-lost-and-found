@@ -83,13 +83,13 @@ onMounted(load)
   <section class="match-page">
     <PageBack :fallback="back" />
     <h1>申请认领</h1>
-    <p v-if="loading" class="card state-card" role="status">正在加载拾获物…</p>
-    <div v-else-if="failure" class="card state-card">
+    <p v-if="loading" class="card state-card glass-surface" role="status">正在加载拾获物…</p>
+    <div v-else-if="failure" class="card state-card glass-surface">
       <p role="alert">{{ failure }}</p>
       <button type="button" class="button secondary" @click="load">重试</button>
     </div>
     <template v-else-if="item">
-      <form v-if="canApply" class="card match-panel" @submit.prevent="submit">
+      <form v-if="canApply" class="card match-panel glass-surface" @submit.prevent="submit">
         <h2>{{ item.name }}</h2>
         <p v-if="candidateId">此申请会关联对应的寻物登记。</p>
         <label class="item-field">
@@ -117,7 +117,7 @@ onMounted(load)
           </button>
         </div>
       </form>
-      <p v-else class="card state-card">此拾获物当前无法申请认领。</p>
+      <p v-else class="card state-card glass-surface">此拾获物当前无法申请认领。</p>
     </template>
   </section>
 </template>

@@ -34,6 +34,7 @@ public class MediaService {
     private static final long MAX_FILE_BYTES = 5L * 1024 * 1024;
     private static final long MAX_PIXELS = 24_000_000;
     private static final int COVER_EDGE = 1600;
+    private static final int THUMBNAIL_EDGE = 480;
     private final JdbcClient jdbc;
     private final TransactionTemplate transactions;
     private final Path directory;
@@ -79,6 +80,7 @@ public class MediaService {
                     """).param("id", id).query(OffsetDateTime.class).optional().orElseThrow(MediaService::storageUnavailable);
             try {
                 Files.write(path, image, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                Files.write(thumbnailPath(key), thumbnail(image), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             } catch (IOException exception) {
                 LOGGER.warn("Media write failed assetId={} type={}", id, exception.getClass().getSimpleName());
                 throw storageUnavailable();
@@ -128,7 +130,7 @@ public class MediaService {
         }
     }
 
-    byte[] content(UUID id, UUID actor) {
+    byte[] content(UUID id, UUID actor, boolean thumbnailRequested) {
         String key = jdbc.sql("""
                 SELECT a.object_key FROM media_asset a
                 WHERE a.id = :id AND (
@@ -146,8 +148,17 @@ public class MediaService {
                             SELECT 1 FROM lost_report r WHERE r.owner_id = a.owner_id AND r.photo_media_id = a.id)))))
                 """).param("id", id).param("actor", actor).query(String.class).optional()
                 .orElseThrow(MediaService::notFound);
+        Path variant = thumbnailRequested ? thumbnailPath(key) : pathFor(key);
+        if (thumbnailRequested && Files.isRegularFile(variant, LinkOption.NOFOLLOW_LINKS)) {
+            try (var file = Files.newInputStream(variant, LinkOption.NOFOLLOW_LINKS)) {
+                return file.readAllBytes();
+            } catch (IOException ignored) {
+                // An older asset or a concurrent cleanup can leave only the original.
+            }
+        }
         try (var file = Files.newInputStream(pathFor(key), LinkOption.NOFOLLOW_LINKS)) {
-            return file.readAllBytes();
+            byte[] original = file.readAllBytes();
+            return thumbnailRequested ? thumbnail(original) : original;
         } catch (IOException exception) {
             LOGGER.warn("Media read failed assetId={} type={}", id, exception.getClass().getSimpleName());
             throw notFound();
@@ -173,6 +184,7 @@ public class MediaService {
         for (var asset : expired) {
             try {
                 Files.deleteIfExists(pathFor(asset.key()));
+                Files.deleteIfExists(thumbnailPath(asset.key()));
                 jdbc.sql("DELETE FROM media_asset WHERE id = :id AND stage = 'EXPIRED'")
                         .param("id", asset.id()).update();
             } catch (IOException | IllegalArgumentException exception) {
@@ -229,6 +241,27 @@ public class MediaService {
         } catch (IOException | IllegalArgumentException exception) {
             throw ApiFailure.validation("图片无法解码，请重新选图");
         }
+    }
+
+    static byte[] thumbnail(byte[] jpeg) throws IOException {
+        var original = ImageIO.read(new ByteArrayInputStream(jpeg));
+        if (original == null) throw new IOException("Invalid JPEG");
+        double scale = Math.min(1, (double) THUMBNAIL_EDGE / Math.max(original.getWidth(), original.getHeight()));
+        if (scale == 1) return jpeg;
+        var resized = new BufferedImage(Math.max(1, (int) (original.getWidth() * scale)),
+                Math.max(1, (int) (original.getHeight() * scale)), BufferedImage.TYPE_INT_RGB);
+        var graphics = resized.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            graphics.drawImage(original, 0, 0, resized.getWidth(), resized.getHeight(), null);
+        } finally { graphics.dispose(); }
+        var output = new ByteArrayOutputStream();
+        if (!ImageIO.write(resized, "JPEG", output)) throw new IOException("JPEG writer unavailable");
+        return output.toByteArray();
+    }
+
+    private Path thumbnailPath(String key) {
+        return directory.resolve(UUID.fromString(key) + ".thumb.jpg");
     }
 
     private Path pathFor(String key) {

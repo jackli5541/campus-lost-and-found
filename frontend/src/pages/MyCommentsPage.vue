@@ -65,7 +65,7 @@ onMounted(() => load())
   <section class="social-page">
     <PageBack fallback="/me" />
     <h1>我的评论</h1>
-    <q-form class="card social-panel" role="search" @submit.prevent="searchComments">
+    <q-form class="card social-panel glass-surface" role="search" @submit.prevent="searchComments">
       <div class="styled-search">
         <q-input v-model="search" outlined dense type="search" label="搜索评论" placeholder="评论正文或物品名称"
           :error="!!searchError" :error-message="searchError" hide-bottom-space>
@@ -74,7 +74,7 @@ onMounted(() => load())
         <q-btn unelevated color="primary" type="submit" label="搜索" :disabled="loading" />
       </div>
     </q-form>
-    <q-list v-if="entries.length" bordered separator class="card comments-list">
+    <q-list v-if="entries.length" bordered separator class="card comments-list glass-surface">
       <q-slide-item v-for="comment in entries" :key="comment.id" right-color="negative"
         @right="({ reset }) => { reset(); confirmDelete(comment) }">
         <template #right><q-icon name="delete_outline" class="q-mr-sm" />删除</template>
@@ -94,7 +94,7 @@ onMounted(() => load())
     </q-list>
 
     <ListLoading v-if="loading" label="正在加载评论" />
-    <q-card v-else-if="!entries.length && !failure" flat bordered class="state-card">
+    <q-card v-else-if="!entries.length && !failure" flat bordered class="state-card glass-surface">
       <q-icon name="chat_bubble_outline" size="28px" color="primary" /><p>没有符合条件的评论。</p>
     </q-card>
     <q-banner v-if="failure" dense class="error-banner" role="alert">
@@ -104,7 +104,7 @@ onMounted(() => load())
     <q-btn v-else-if="nextCursor && !loading" outline color="primary" class="list-more" label="加载更多评论" @click="loadMore" />
 
     <q-dialog v-model="confirmation" :persistent="deleting" aria-labelledby="delete-comment-heading">
-      <q-card class="confirm-card">
+      <q-card class="confirm-card glass-surface glass-surface--raised">
         <q-form @submit.prevent="deleteComment">
           <q-card-section>
             <h2 id="delete-comment-heading">删除这条评论？</h2>

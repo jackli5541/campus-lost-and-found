@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSurface from '../../components/GlassSurface.vue'
 import { onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import PageBack from '../../components/PageBack.vue'
@@ -43,10 +44,10 @@ onMounted(load)
 <template>
   <section class="notice-page notice-detail">
     <PageBack :fallback="{ name: 'notices' }" />
-    <p v-if="loading" class="card state-card" role="status">正在加载启事…</p>
-    <div v-else-if="failure" class="card state-card"><p role="alert">{{ failure }}</p><button class="button secondary" @click="load">重试</button><RouterLink :to="{ name: 'notices' }">返回寻物列表</RouterLink></div>
+    <p v-if="loading" class="card state-card glass-surface" role="status">正在加载启事…</p>
+    <div v-else-if="failure" class="card state-card glass-surface"><p role="alert">{{ failure }}</p><button class="button secondary" @click="load">重试</button><RouterLink :to="{ name: 'notices' }">返回寻物列表</RouterLink></div>
     <template v-else-if="notice">
-      <article class="card notice-detail-card">
+      <GlassSurface as="article" class="notice-detail-card">
         <div class="notice-tile-top"><span class="notice-overline"><q-icon name="campaign" size="22px" /> 寻物启事</span><span class="notice-status">寻找中</span></div>
         <h1>{{ notice.title }}</h1>
         <p class="notice-publisher">{{ notice.publisher.nickname }} · {{ formatTime(notice.publishedAt) }} 发布</p>
@@ -64,7 +65,7 @@ onMounted(load)
           <button v-else type="button" class="button primary" :disabled="contacting" @click="contact"><q-icon name="chat" size="20px" />{{ contacting ? '正在打开…' : '提供线索' }}</button>
         </div>
         <p v-if="contactError" class="notice-error" role="alert">{{ contactError }}</p>
-      </article>
+      </GlassSurface>
     </template>
   </section>
 </template>

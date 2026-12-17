@@ -81,13 +81,13 @@ async function submit() {
 
 <template>
   <section class="auth-shell">
-    <q-card flat class="auth-intro">
+    <q-card flat class="auth-intro glass-surface">
       <PageBack fallback="/items" />
       <img class="auth-school-logo" src="/branding/wzu-logo.png" alt="温州大学 WENZHOU UNIVERSITY" width="150" height="52" />
       <h1>{{ registering ? '创建账号' : '登录校园失物招领' }}</h1>
       <p>{{ registering ? '注册后即可发布拾获物、留言和认领。' : '登录后即可管理发布、查看留言与认领进度。' }}</p>
     </q-card>
-    <form ref="form" class="card auth-form" novalidate @submit.prevent="submit">
+    <form ref="form" class="card auth-form glass-surface" novalidate @submit.prevent="submit">
       <q-banner v-if="registrationNotice" dense class="notice" role="status">注册成功，请使用刚注册的邮箱登录。</q-banner>
       <q-banner v-if="feedback" dense class="error-banner" role="alert">{{ feedback }}</q-banner>
       <q-input v-if="registering" v-model="nickname" outlined label="昵称" name="nickname" autocomplete="nickname"

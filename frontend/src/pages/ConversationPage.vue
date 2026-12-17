@@ -58,7 +58,7 @@ function retryHistory() {
 
 <template>
   <section class="social-page thread">
-    <q-card flat bordered class="thread-context">
+    <q-card flat bordered class="thread-context glass-surface glass-surface--raised">
       <q-toolbar>
         <PageBack :fallback="{ name: 'conversations' }" />
         <SocialAvatar v-if="peer" :person="peer" />
@@ -116,7 +116,7 @@ function retryHistory() {
           </q-chat-message>
         </li>
       </ol>
-      <q-card v-else-if="!loading && !loadError" flat bordered class="state-card">
+      <q-card v-else-if="!loading && !loadError" flat bordered class="state-card glass-surface">
         <q-icon name="forum" size="28px" color="primary" /><p>还没有留言。</p>
       </q-card>
       <p v-if="syncError" class="muted" role="status">{{ syncError }}</p>

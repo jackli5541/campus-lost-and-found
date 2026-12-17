@@ -384,11 +384,11 @@ function submitOnEnter(event: KeyboardEvent) {
 </script>
 
 <template>
-  <aside v-show="assistant.open" id="assistant-panel" ref="panel" class="assistant-panel"
+  <aside v-show="assistant.open" id="assistant-panel" ref="panel" class="assistant-panel glass-surface glass-surface--raised"
     :class="{ 'assistant-full': full }" :style="{ '--assistant-viewport': viewportHeight + 'px' }"
     aria-label="寻物助手" tabindex="-1" @keydown.esc.prevent="escapePanel">
     <header class="assistant-heading">
-      <div class="assistant-brand"><span class="assistant-logo"><q-icon name="auto_awesome" size="22px" /></span><h2>寻物助手</h2></div>
+      <div class="assistant-brand"><q-icon name="auto_awesome" size="20px" /><h2>寻物助手</h2></div>
       <button type="button" class="assistant-icon-button" aria-label="新对话" title="新对话" :disabled="busy" @click="clearConversation">
         <q-icon name="add_comment" size="20px" />
       </button>
@@ -399,22 +399,16 @@ function submitOnEnter(event: KeyboardEvent) {
     </header>
     <div ref="history" class="assistant-history" role="log" aria-label="聊天记录" aria-live="polite">
       <div v-if="!exchanges.length && !pending" class="assistant-welcome">
-        <span class="welcome-icon"><q-icon name="auto_awesome" size="30px" /></span>
-        <h3>有什么需要我帮忙？</h3>
-        <p>告诉我你丢了什么，我可以搜索拾获记录、登记寻物，或帮你发布拾获物。</p>
+        <p>告诉我你丢了什么，或想发布什么物品。</p>
         <div class="assistant-suggestions">
           <button type="button" class="assistant-suggestion" :disabled="busy" @click="draft = '帮我查找最近拾获的物品'; focusMessage()">
-            <q-icon name="search" size="18px" /> 帮我寻找丢失的物品
+            <q-icon name="search" size="18px" /> 查找失物
           </button>
           <button type="button" class="assistant-suggestion" :disabled="busy" @click="draft = '我想登记寻物'; focusMessage()">
-            <q-icon name="edit_note" size="18px" /> 帮我登记寻物
+            <q-icon name="edit_note" size="18px" /> 登记寻物
           </button>
           <button type="button" class="assistant-suggestion" :disabled="busy" @click="draft = '我想发布一件拾获物'; focusMessage()">
-            <q-icon name="add_a_photo" size="18px" /> 帮我发布拾获物
-          </button>
-          <button v-for="skill in skills" :key="skill.id" type="button" class="assistant-suggestion"
-            :disabled="!account || busy" @click="selectSkill(skill.id)">
-            <q-icon :name="skill.icon" size="18px" /><span>{{ skill.label }}</span><q-icon name="arrow_outward" size="15px" />
+            <q-icon name="add_a_photo" size="18px" /> 发布拾获物
           </button>
         </div>
       </div>
@@ -430,7 +424,7 @@ function submitOnEnter(event: KeyboardEvent) {
           <span class="chat-avatar"><q-icon name="auto_awesome" size="17px" /></span>
           <div class="chat-assistant-content">
             <AssistantMarkdown class="chat-answer" :text="exchange.answer" />
-            <article v-for="entry in exchange.cards" :key="entry.id" class="assistant-result">
+            <article v-for="entry in exchange.cards" :key="entry.id" class="assistant-result glass-surface">
               <AssistantBusinessCard v-if="entry.result.type !== 'description' && entry.result.type !== 'route'"
                 :result="entry.result" :initial-photo="entry.photo" :request-key="entry.id" @completed="recordCompletion(exchange, $event)" />
               <template v-else>
@@ -492,7 +486,7 @@ function submitOnEnter(event: KeyboardEvent) {
       <RouterLink class="button secondary" :to="{ name: 'login', query: { next: route.fullPath } }">登录后使用</RouterLink>
     </p>
     <form v-else class="assistant-composer" @submit.prevent="send">
-      <div v-if="popup" class="skill-popup" role="dialog" :aria-label="popup === 'skills' ? '选择技能' : selectedSkill?.label">
+      <div v-if="popup" class="skill-popup glass-surface glass-surface--raised" role="dialog" :aria-label="popup === 'skills' ? '选择技能' : selectedSkill?.label">
         <div class="skill-popup-heading"><strong>{{ popup === 'skills' ? '可用技能' : selectedSkill?.label }}</strong>
           <button type="button" class="assistant-icon-button" aria-label="关闭技能弹窗" @click="popup = null"><q-icon name="close" size="18px" /></button>
         </div>
@@ -513,7 +507,7 @@ function submitOnEnter(event: KeyboardEvent) {
           <button type="button" class="skill-option" :disabled="recording || asking || !!audio" @click="startRecording"><span class="skill-option-icon"><q-icon name="mic" size="22px" /></span><span><strong>录音回忆行程</strong><small>语音转写后核对文字</small></span></button>
         </template>
       </div>
-      <div class="chat-input-box">
+      <div class="chat-input-box glass-surface">
         <div class="assistant-source">
           <q-icon :name="following ? 'web' : 'visibility_off'" size="17px" />
           <span>{{ following ? '当前页面 · ' + pageSource : '已暂停页面跟随' }}</span>
@@ -550,25 +544,23 @@ function submitOnEnter(event: KeyboardEvent) {
 <style scoped>
 .assistant-panel {
   display: flex; flex-direction: column; min-width: 0; overflow: hidden;
-  border: 1px solid var(--border); border-radius: var(--radius-card);
+  border: 0; --glass-radius: 26px; border-radius: var(--glass-radius);
   color: var(--ink);
-  background: linear-gradient(160deg, var(--surface) 35%, var(--assistant-tint) 100%);
-  box-shadow: 0 10px 32px rgb(31 31 31 / 12%);
+  background: transparent;
+  --glass-surface-gradient: linear-gradient(135deg, rgb(255 255 255 / 90%), rgb(255 255 255 / 76%));
 }
-.assistant-heading { display: flex; align-items: center; gap: 3px; padding: 12px 15px 10px; border-bottom: 1px solid var(--border); background: linear-gradient(110deg, var(--canvas), var(--assistant-tint)); color: var(--ink); }
+.assistant-heading { display: flex; align-items: center; gap: 2px; padding: 6px 12px; border-bottom: 1px solid rgb(29 29 31 / 8%); color: var(--ink); }
 .assistant-brand { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; }
-.assistant-brand h2 { font-size: 17px; font-weight: 700; white-space: nowrap; }
-.assistant-logo, .welcome-icon, .chat-avatar { display: grid; place-items: center; flex: none; color: #fff; background: var(--assistant-gradient); }
-.assistant-logo { height: 34px; width: 34px; border-radius: 12px; }
+.assistant-brand h2 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.assistant-brand > .q-icon { color: var(--primary); }
+.chat-avatar { display: grid; place-items: center; flex: none; color: var(--primary); background: var(--accent); }
 .assistant-icon-button { flex: none; display: grid; place-items: center; height: 36px; width: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); padding: 0; }
 .assistant-icon-button:hover:not(:disabled) { color: var(--primary); background: var(--accent); }
 .assistant-history { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 15px; scrollbar-width: thin; }
-.assistant-welcome { min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 10px; padding: 3px 2px 8px; }
-.welcome-icon { width: 48px; height: 48px; border-radius: 17px; margin-bottom: 2px; box-shadow: 0 5px 12px rgb(11 87 208 / 16%); }
-.assistant-welcome h3 { margin: 0; color: var(--ink); font-size: 21px; line-height: 1.35; font-weight: 700; }
-.assistant-welcome p { font-size: 13px; color: var(--muted); line-height: 1.65; }
-.assistant-suggestions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 7px; }
-.assistant-suggestion { display: flex; align-items: center; gap: 8px; min-height: 40px; max-width: 100%; padding: 8px 13px; border: 1px solid var(--border); border-radius: 24px; color: var(--ink); background: var(--canvas); font-size: 13px; text-align: left; }
+.assistant-welcome { min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 8px; }
+.assistant-welcome p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.5; }
+.assistant-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.assistant-suggestion { display: flex; align-items: center; gap: 5px; min-height: 40px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 16px; color: var(--ink); background: rgb(255 255 255 / 55%); font-size: 13px; text-align: left; }
 .assistant-suggestion .q-icon:first-child { color: var(--primary); }
 .assistant-suggestion span + .q-icon { color: var(--muted); }
 .assistant-suggestion:hover:not(:disabled) { border-color: var(--primary); background: var(--accent); }
@@ -580,7 +572,7 @@ function submitOnEnter(event: KeyboardEvent) {
 .chat-assistant-row { display: flex; align-items: flex-start; gap: 8px; }
 .chat-avatar { width: 28px; height: 28px; border-radius: 10px; }
 .chat-assistant-content { min-width: 0; flex: 1; display: grid; gap: 9px; }
-.chat-answer { padding: 10px 12px; border-radius: 4px 16px 16px 16px; background: var(--canvas); color: var(--ink); font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; overflow-x: auto; }
+.chat-answer { padding: 10px 12px; border-radius: 4px 16px 16px 16px; background: rgb(255 255 255 / 86%); color: var(--ink); font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; overflow-x: auto; }
 .chat-answer :deep(> * + *) { margin-top: 8px; }
 .chat-answer :deep(:is(h1, h2, h3, h4, h5, h6)) { margin-bottom: 4px; font-size: 1em; line-height: 1.5; font-weight: 750; }
 .chat-answer :deep(:is(h1, h2)) { font-size: 1.15em; }
@@ -597,14 +589,14 @@ function submitOnEnter(event: KeyboardEvent) {
 .chat-thinking > span:nth-child(3) { animation-delay: .4s; }
 .thinking-label { color: var(--muted); font-size: 12px; margin-left: 4px; }
 @keyframes assistant-pulse { from { opacity: .25; transform: translateY(1px); } to { opacity: 1; transform: translateY(-2px); } }
-.assistant-result { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--canvas); color: var(--ink); overflow-wrap: anywhere; font-size: 13px; }
+.assistant-result { display: grid; gap: 10px; padding: 12px; border: 0; --glass-radius: 18px; border-radius: var(--glass-radius); background: transparent; color: var(--ink); overflow-wrap: anywhere; font-size: 14px; }
 .tool-result-heading { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; line-height: 1.4; font-weight: 700; color: var(--primary); }
 .assistant-result textarea { box-sizing: border-box; width: 100%; min-width: 0; resize: vertical; border: 1px solid var(--border); border-radius: 9px; padding: 9px; font: inherit; color: var(--ink); background: var(--canvas); }
 .assistant-result .button { min-height: 36px; padding: 7px 10px; font-size: 13px; justify-self: start; }
 .route-timeline { margin: 0; padding-left: 18px; display: grid; gap: 9px; }
 .route-timeline li::marker { color: var(--primary); }
 .assistant-composer { position: relative; flex: none; display: grid; gap: 7px; padding: 0 12px 10px; min-width: 0; }
-.chat-input-box { min-width: 0; display: grid; gap: 4px; padding: 6px 10px 7px; background: var(--canvas); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: 0 4px 14px rgb(11 87 208 / 7%); }
+.chat-input-box { min-width: 0; display: grid; gap: 4px; padding: 6px 10px 7px; background: transparent; border: 1px solid var(--border); --glass-radius: 22px; border-radius: var(--glass-radius); }
 .chat-input-box:focus-within { border-color: var(--primary); }
 .assistant-source { min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); padding: 0 2px 2px; }
 .assistant-source > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -630,7 +622,7 @@ function submitOnEnter(event: KeyboardEvent) {
 .assistant-notice { padding: 6px 9px; border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 12px; line-height: 1.5; }
 .assistant-login { flex: none; padding: 8px 14px 16px; }
 .assistant-login .button { width: 100%; }
-.skill-popup { position: absolute; bottom: calc(100% + 3px); left: 12px; right: 12px; z-index: 2; display: grid; gap: 5px; max-height: min(275px, 45dvh); overflow: auto; border: 1px solid var(--border); border-radius: 16px; padding: 9px; background: var(--canvas); box-shadow: 0 8px 26px rgb(31 31 31 / 13%); }
+.skill-popup { position: absolute; bottom: calc(100% + 3px); left: 12px; right: 12px; z-index: 2; display: grid; gap: 5px; max-height: min(275px, 45dvh); overflow: auto; border: 1px solid var(--border); --glass-radius: 18px; border-radius: var(--glass-radius); padding: 9px; background: transparent; }
 .skill-popup-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 5px; font-size: 13px; }
 .skill-popup-heading .assistant-icon-button { width: 28px; height: 28px; }
 .skill-popup > p { padding: 0 5px 4px; font-size: 12px; color: var(--muted); line-height: 1.5; }
@@ -668,15 +660,15 @@ function submitOnEnter(event: KeyboardEvent) {
 @media (max-width: 1149px) {
   .assistant-panel {
     position: fixed;
-    inset: auto 0 max(66px, calc(66px + env(safe-area-inset-bottom))) 0;
+    inset: auto 8px calc(var(--nav-height) + env(safe-area-inset-bottom, 0px)) 8px;
     z-index: 4;
-    height: min(72dvh, calc(var(--assistant-viewport) - 72px));
-    border-radius: 22px 22px 0 0;
+    height: min(60dvh, calc(var(--assistant-viewport) - var(--nav-height) - 8px));
+    border-radius: 26px;
   }
   .assistant-panel.assistant-full {
     top: auto;
     border-radius: 0;
-    height: min(calc(100dvh - 66px - env(safe-area-inset-bottom)), calc(var(--assistant-viewport) - 66px - env(safe-area-inset-bottom)));
+    height: min(calc(100dvh - var(--nav-height) - env(safe-area-inset-bottom)), calc(var(--assistant-viewport) - var(--nav-height) - env(safe-area-inset-bottom)));
   }
 }
 </style>

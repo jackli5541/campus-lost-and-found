@@ -136,7 +136,7 @@ async function change() {
       <h1>我的发布</h1>
       <q-btn unelevated color="primary" icon="add" label="发布拾获物" to="/items/new" />
     </div>
-    <q-form class="card social-panel" role="search" @submit.prevent="search">
+    <q-form class="card social-panel glass-surface" role="search" @submit.prevent="search">
       <div class="styled-search">
         <q-input v-model="keyword" outlined dense type="search" maxlength="100" label="搜索我的发布">
           <template #prepend><q-icon name="search" /></template>
@@ -165,13 +165,13 @@ async function change() {
       </ItemTile>
     </div>
     <ListLoading v-if="loading" label="正在加载我的发布" />
-    <q-card v-else-if="!failure && !items.length" flat bordered class="state-card">
+    <q-card v-else-if="!failure && !items.length" flat bordered class="state-card glass-surface">
       <q-icon name="inventory_2" size="28px" color="primary" /><p>没有符合条件的发布记录。</p>
     </q-card>
     <q-btn v-else-if="nextCursor && !failure" outline color="primary" class="list-more" label="加载更多" @click="load(true)" />
 
     <q-dialog v-model="dialog" :persistent="submitting" aria-labelledby="item-dialog-title">
-      <q-card v-if="selected" class="confirm-card">
+      <q-card v-if="selected" class="confirm-card glass-surface glass-surface--raised">
         <q-form @submit.prevent="change">
           <q-card-section class="item-dialog-fields">
             <h2 id="item-dialog-title">{{ actionLabel[selected.action] }} · {{ selected.item.name }}</h2>

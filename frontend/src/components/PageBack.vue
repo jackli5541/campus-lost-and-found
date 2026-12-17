@@ -23,5 +23,5 @@ function goBack() {
 </script>
 
 <template>
-  <q-btn flat color="primary" icon="arrow_back" :label="label" class="page-back" @click="goBack" />
+  <q-btn color="primary" flat icon="arrow_back" :label="label" class="page-back glass-surface glass-surface--raised" @click="goBack" />
 </template>

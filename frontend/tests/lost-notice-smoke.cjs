@@ -26,6 +26,7 @@ const queries = []
 const contacts = []
 
 async function mock(page, userId) {
+  await require('./amap-fixture.cjs').mockAmap(page)
   await page.route('**/api/v1/**', async route => {
     const req = route.request()
     const url = new URL(req.url())
@@ -37,9 +38,12 @@ async function mock(page, userId) {
     else if (endpoint === '/api/v1/catalog/areas') data = [area]
     else if (endpoint === '/api/v1/items') data = { items: [
       { id:'found-1', name:'测试拾获物', description:'拾获说明', status:'OPEN', categoryId:3, latitude:27.926, longitude:120.705, publishedAt:notice.publishedAt },
+      { id:'found-2', name:'同地拾获雨伞', description:'同一地点拾获说明', status:'OPEN', categoryId:3, latitude:notice.latitude, longitude:notice.longitude, publishedAt:notice.publishedAt },
       { id:'claimed-1', name:'已认领测试物品', status:'CLAIMED', latitude:27.925, longitude:120.706 },
       { id:'legacy-1', name:'旧版无坐标物品', status:'OPEN', area },
     ], nextCursor:null }
+    else if (endpoint === '/api/v1/items/found-1') data = { id:'found-1', name:'测试拾获物', description:'拾获说明', status:'OPEN', category, area, publicTags:['蓝色'], pickupPlace:'图书馆服务台', foundStartAt:null, publishedAt:notice.publishedAt }
+    else if (endpoint === '/api/v1/items/found-2') data = { id:'found-2', name:'同地拾获雨伞', description:'同一地点拾获说明', status:'OPEN', category, area, publicTags:[], pickupPlace:'服务台', publishedAt:notice.publishedAt }
     else if (endpoint === '/api/v1/notices') { queries.push(url.searchParams); data = { items: [notice], nextCursor: null } }
     else if (endpoint === '/api/v1/notices/notice-1') data = notice
     else if (endpoint === '/api/v1/me/conversations' && req.method() === 'POST') {
@@ -92,12 +96,45 @@ async function mock(page, userId) {
     await visitor.locator('.q-item').filter({ hasText: notice.title }).waitFor()
     assert.equal(await visitor.getByText('已认领测试物品').count(), 0)
     assert.equal(await visitor.getByText('旧版无坐标物品').count(), 0)
+    await visitor.getByRole('button', { name: '定位当前位置', exact: true }).click()
+    await visitor.getByText('附近物品', { exact:true }).waitFor()
+    await visitor.getByText(/约 \d+ 米/).first().waitFor()
+    await visitor.getByRole('button', { name: '测试拾获物', exact:true }).click()
+    const details = visitor.getByRole('dialog')
+    await details.getByRole('heading', { name:'测试拾获物' }).waitFor()
+    await details.getByText('图书馆服务台').waitFor()
+    await details.getByRole('button', { name:'关闭标点详情' }).click()
+    await details.waitFor({ state: 'hidden' })
+    await visitor.getByRole('button', { name: '该位置有 2 条失物招领信息' }).click()
+    await details.getByText('该位置有 2 条信息').waitFor()
+    await details.getByText(notice.title, { exact: true }).click()
+    await details.getByRole('heading', { name: notice.title }).waitFor()
+    await details.getByRole('button', { name:'关闭标点详情' }).click()
+    await details.waitFor({ state: 'hidden' })
+    await visitor.getByRole('textbox', { name: '搜索物品、特征或区域' }).fill('黑色')
+    assert.equal(await visitor.locator('.q-item').filter({ hasText: '测试拾获物' }).count(), 0)
+    await visitor.getByRole('textbox', { name: '搜索物品、特征或区域' }).clear()
     await visitor.getByRole('button', { name: '遗失', exact: true }).click()
     assert.equal(await visitor.locator('.q-item').filter({ hasText: '测试拾获物' }).count(), 0)
-    await visitor.locator('.q-item').filter({ hasText: notice.title }).click()
-    await visitor.getByRole('link', { name: '查看详情' }).waitFor()
+    await visitor.getByRole('button', { name:notice.title, exact:true }).click()
+    await details.getByRole('heading', { name: notice.title }).waitFor()
+    await details.getByText('黑色', { exact: true }).waitFor()
+    await details.getByRole('link', { name: '查看详情' }).waitFor()
     const owner = await browser.newPage({ viewport: { width: 390, height: 844 } })
     await mock(owner, 'owner')
+    for (const [route, label] of [['/items/new', '拾获位置地图'], ['/me/reports/new', '遗失位置地图']]) {
+      await owner.goto(base + route)
+      await owner.getByLabel(label).waitFor()
+      await owner.evaluate(() => { window.mockLocationFailure = true })
+      await owner.getByRole('button', { name: '定位当前位置' }).click()
+      await owner.getByText(/无法获取当前位置/).waitFor()
+      await owner.evaluate(() => { window.mockLocationFailure = false })
+      await owner.getByRole('button', { name: '定位当前位置' }).click()
+      await owner.getByText(/27.92510, 120.70480/).waitFor()
+      await owner.getByText(/估计精度约 23 米/).waitFor()
+      await owner.getByLabel(label).click({ position: { x: 20, y: 150 } })
+      await owner.getByText(/27.90123, 120.70456/).waitFor()
+    }
     await owner.goto(base + '/me/reports/report-1?notice=1')
     await owner.getByLabel('公开标题', { exact: true }).fill(notice.title)
     await owner.getByLabel('公开说明', { exact: true }).fill(notice.description)
@@ -109,6 +146,6 @@ async function mock(page, userId) {
     await owner.getByText('已撤下', { exact: true }).waitFor()
     assert.deepEqual(writes, [{ title: notice.title, description: notice.description }, 'withdraw'])
     assert.equal(await owner.getByRole('link', { name: '查看公开启事' }).count(), 0)
-    console.log('PASS: mobile public notice filters, public detail, private data excluded, contact flow, owner confirmation and withdrawal')
+    console.log('PASS: map marker details, search, nearby sorting, both publication pickers and public notice lifecycle')
   } finally { await browser.close(); server.close() }
 })().catch(error => { console.error(error); server.close(); process.exit(1) })

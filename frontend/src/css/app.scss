@@ -22,10 +22,10 @@
   --assistant-gradient: linear-gradient(135deg, var(--primary) 12%, #087A90 100%);
   --assistant-tint: #EAF5FC;
   --radius-small: 8px;
-  --radius-control: #{theme.$button-border-radius};
-  --radius-card: 20px;
+  --radius-control: 12px;
+  --radius-card: 16px;
   --content-width: 720px;
-  --nav-height: 60px;
+  --nav-height: 66px;
   --header-height: 64px;
   background: var(--canvas);
 }
@@ -53,16 +53,6 @@ h1 { font-size: clamp(27px, 5vw, 36px); letter-spacing: 0; }
 .danger-text { color: var(--error); }
 .text-accent-ink { color: var(--on-accent) !important; }
 
-@supports (corner-shape: squircle) {
-  :where(#app *, .q-dialog *, .q-menu, .q-menu *, .q-tooltip, .q-notifications *) {
-    corner-shape: squircle;
-  }
-
-  :where(#app *, .q-dialog *, .q-menu *)::before,
-  :where(#app *, .q-dialog *, .q-menu *)::after {
-    corner-shape: inherit;
-  }
-}
 .list-feedback { display: grid; gap: 8px; margin-top: 12px; }
 .list-loading { padding: 12px; }
 .page-back { justify-self: start; }

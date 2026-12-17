@@ -69,7 +69,7 @@ function select(id: number | null) {
   </div>
 
   <q-dialog v-model="open" :position="$q.screen.lt.sm ? 'bottom' : 'standard'" aria-labelledby="campus-area-heading">
-    <q-card class="area-picker">
+    <q-card class="area-picker glass-surface glass-surface--raised">
       <header class="area-picker-header">
         <h2 id="campus-area-heading">选择地点</h2>
         <q-btn flat round dense icon="close" aria-label="关闭地点筛选" @click="open = false" />

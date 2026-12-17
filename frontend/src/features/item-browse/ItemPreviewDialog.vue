@@ -9,8 +9,8 @@ defineEmits<{ 'open-full': [id: string] }>()
 </script>
 
 <template>
-  <q-dialog v-model="open" aria-labelledby="item-preview-title">
-    <q-card v-if="item" class="item-preview">
+  <q-dialog v-model="open" :position="$q.screen.lt.sm ? 'bottom' : 'standard'" aria-labelledby="item-preview-title">
+    <q-card v-if="item" class="item-preview glass-surface glass-surface--raised">
       <header class="item-preview-header">
         <h2 id="item-preview-title">{{ item.name }}</h2>
         <q-btn flat round dense icon="close" aria-label="关闭详情" @click="open = false" />
@@ -21,7 +21,7 @@ defineEmits<{ 'open-full': [id: string] }>()
         </div>
         <div class="item-preview-meta">
           <ItemStatus :status="item.status" />
-          <span><q-icon name="place" size="16px" aria-hidden="true" /> {{ item.area?.label ?? '区域未标注' }}</span>
+          <span><q-icon name="place" class="ios-small-icon" aria-hidden="true" /> {{ item.area?.label ?? '区域未标注' }}</span>
           <time :datetime="item.publishedAt">{{ formatTime(item.publishedAt) }} 发布</time>
         </div>
         <p class="item-preview-description">{{ item.publicDescription }}</p>
@@ -41,13 +41,13 @@ defineEmits<{ 'open-full': [id: string] }>()
   width: min(100%, 540px);
   max-height: min(760px, calc(100dvh - 32px));
 }
-.item-preview-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px; }
-.item-preview-header h2 { margin: 0; padding-top: 4px; font-size: 19px; line-height: 1.4; overflow-wrap: anywhere; }
-.item-preview-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 14px; }
+.item-preview-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ios-space-3); padding: var(--ios-space-3); }
+.item-preview-header h2 { margin: 0; padding-top: var(--ios-space-1); font-size: var(--ios-title); line-height: 1.4; overflow-wrap: anywhere; }
+.item-preview-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--ios-space-3) var(--ios-space-3); }
 .item-preview-photo { height: clamp(160px, 55vw, 300px); border-radius: var(--radius-control); overflow: hidden; background: var(--canvas); }
 .item-preview-photo > :deep(.q-img) { height: 100%; }
-.item-preview-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; margin-block: 12px 8px; color: var(--muted); font-size: 13px; }
+.item-preview-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ios-space-2) var(--ios-space-3); margin-block: var(--ios-space-3) var(--ios-space-2); color: var(--muted); font-size: var(--ios-caption); }
 .item-preview-meta :deep(.q-chip) { margin: 0; }
 .item-preview-description { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
-.item-preview-actions { padding: 10px 16px; border-top: 1px solid var(--border); }
+.item-preview-actions { padding: var(--ios-space-2) var(--ios-space-3); padding-bottom: calc(var(--ios-space-2) + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); }
 </style>

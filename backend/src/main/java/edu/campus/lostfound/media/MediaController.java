@@ -30,8 +30,9 @@ class MediaController {
     }
 
     @GetMapping("/{id}/content")
-    ResponseEntity<byte[]> content(@AuthenticationPrincipal CurrentActor actor, @PathVariable UUID id) {
+    ResponseEntity<byte[]> content(@AuthenticationPrincipal CurrentActor actor, @PathVariable UUID id,
+                                   @RequestParam(defaultValue = "full") String size) {
         return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).cacheControl(CacheControl.noStore())
-                .body(media.content(id, actor == null ? null : actor.userId()));
+                .body(media.content(id, actor == null ? null : actor.userId(), "thumbnail".equals(size)));
     }
 }

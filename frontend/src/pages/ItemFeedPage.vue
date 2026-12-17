@@ -2,8 +2,14 @@
 import PageBack from '../components/PageBack.vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
+import { QCard } from 'quasar'
 import ListLoading from '../components/ListLoading.vue'
 import ItemStatus from '../components/ItemStatus.vue'
+import ItemPhoto from '../components/ItemPhoto.vue'
+import GlassSurface from '../components/GlassSurface.vue'
+import IosPageHeading from '../components/IosPageHeading.vue'
+import IosEmptyState from '../components/IosEmptyState.vue'
+import IosGroup from '../components/IosGroup.vue'
 import CampusAreaFilter from '../features/item-browse/CampusAreaFilter.vue'
 import ItemPreviewDialog from '../features/item-browse/ItemPreviewDialog.vue'
 import { useBrowsePresentation } from '../features/item-browse/browsePresentation'
@@ -20,9 +26,11 @@ const amapFailed = ref(false)
 const wallView = computed(() => !props.mapMode && browse.view === 'wall')
 const matchingItems = computed(() => props.mapMode ? feed.items : shown.value)
 const viewOptions = [
-  { value: 'wall', label: '挂签墙', icon: 'local_offer' },
-  { value: 'list', label: '列表', icon: 'view_list' },
+  { value: 'wall' as const, label: '挂签墙' },
+  { value: 'list' as const, label: '列表' },
 ]
+const dateLabel = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long', timeZone: 'Asia/Shanghai' })
+  .formatToParts(new Date()).map(part => part.type === 'weekday' ? ' ' + part.value : part.value).join('')
 const statusFilters = [
   { key: 'all', label: '全部' },
   { key: 'open', label: '待认领' },
@@ -40,6 +48,8 @@ const currentPage = computed(() => feed.pages[pageKey])
 const pageStart = computed(() => (currentPage.value - 1) * pageSize.value)
 const pageEnd = computed(() => currentPage.value * pageSize.value)
 const displayedItems = computed(() => matchingItems.value.slice(pageStart.value, pageEnd.value))
+const featuredItem = computed(() => displayedItems.value[0])
+const recentItems = computed(() => displayedItems.value.slice(1))
 const hasNextPage = computed(() => matchingItems.value.length > pageEnd.value)
 const lastPage = computed(() => feed.nextCursor ? null : Math.max(1, Math.ceil(matchingItems.value.length / pageSize.value)))
 const resultsHeading = ref<HTMLElement>()
@@ -168,30 +178,34 @@ function openPreview(item: ItemCard) {
   previewItem.value = item
   previewOpen.value = true
 }
+
+function statusLabel(status: ItemCard['status']) {
+  return { OPEN: '待认领', HANDOVER: '待交接', CLAIMED: '已认领' }[status]
+}
 </script>
 
 <template>
-  <section class="home">
-    <q-card flat class="feed-hero">
-      <div>
-        <h1>{{ mapMode ? '校园地图' : '失物招领' }}</h1>
-        <p>{{ mapMode ? '点标点查看拾获物，放大地图可区分相邻楼栋。' : '来招领处找找你丢失的物品。' }}</p>
-      </div>
+  <section class="home items-feed" :class="{ 'glass-feed': !mapMode }">
+    <IosPageHeading v-if="mapMode" title="校园地图" description="点标点查看拾获物，放大地图可区分相邻楼栋。" />
+    <header v-else class="glass-feed-heading">
+      <div><p class="feed-date">{{ dateLabel }}</p><h1>招领</h1></div>
+      <q-btn unelevated no-caps class="glass-surface glass-surface--raised feed-publish" icon="add" label="我捡到了" to="/items/new" />
+    </header>
+    <component :is="mapMode ? QCard : GlassSurface" :flat="mapMode || undefined" class="items-search-card" :class="{ 'ios-card': mapMode }">
       <q-form class="feed-search" role="search" @submit.prevent="search">
-        <q-input v-model="keyword" outlined dense maxlength="100" type="search" aria-label="搜索拾获物"
+        <q-input id="feed-search-input" v-model="keyword" outlined dense maxlength="100" type="search" aria-label="搜索拾获物"
           placeholder="物品名称、描述或领取地点">
-          <template #prepend><q-icon name="search" color="primary" /></template>
+          <template #prepend><q-icon name="search" /></template>
         </q-input>
         <q-btn type="submit" unelevated color="primary" label="搜索" />
       </q-form>
-    </q-card>
-
-    <div class="feed-tools">
-      <CampusAreaFilter :model-value="selectedArea" :areas="filterAreas" @update:model-value="filterArea" />
+      <div class="feed-tools">
+      <CampusAreaFilter v-if="mapMode" :model-value="selectedArea" :areas="filterAreas" @update:model-value="filterArea" />
       <PageBack v-if="mapMode" fallback="/items" label="返回列表" />
-      <q-btn v-else outline color="primary" icon="map" label="校园地图" to="/map" />
+      <q-btn v-else flat color="primary" icon="map" label="校园地图" to="/map" />
       <q-btn flat color="primary" icon="edit_note" label="寻物登记" :to="{ name: 'report-new' }" />
-    </div>
+      </div>
+    </component>
     <q-banner v-if="areaError" dense class="error-banner" role="status">
       区域列表加载失败。
       <template #action><q-btn flat color="negative" label="重试" @click="loadAreas" /></template>
@@ -227,21 +241,51 @@ function openPreview(item: ItemCard) {
       <p v-if="!mapGroups.length" class="muted">暂无可绘制的校园区域，仍可浏览下方列表。</p>
     </section>
 
-    <div class="section-title item-list-title">
+    <div v-if="mapMode" class="section-title item-list-title">
       <h2 ref="resultsHeading" tabindex="-1" class="feed-results-heading">拾获物</h2>
-      <q-btn-toggle v-if="!mapMode" v-model="browse.view" :options="viewOptions" no-caps unelevated
-        color="white" text-color="primary" toggle-color="accent" toggle-text-color="accent-ink"
-        class="feed-view-toggle" aria-label="招领视图" />
     </div>
-    <div v-if="!mapMode" class="feed-filters" role="group" aria-label="认领状态">
-      <q-chip v-for="filter in statusFilters" :key="filter.key" clickable role="button"
-        :color="browse.status === filter.key ? 'accent' : 'white'"
-        :text-color="browse.status === filter.key ? 'accent-ink' : 'primary'"
-        :aria-pressed="browse.status === filter.key" @keydown.space.prevent @keyup.space.prevent="browse.status = filter.key"
-        @click="browse.status = filter.key">{{ filter.label }}</q-chip>
-    </div>
+    <template v-else>
+      <GlassSurface class="feed-view-glass" role="group" aria-label="招领视图">
+        <q-btn v-for="option in viewOptions" :key="option.value" flat no-caps :label="option.label"
+          :aria-pressed="browse.view === option.value" @click="browse.view = option.value" />
+      </GlassSurface>
+      <div ref="resultsHeading" tabindex="-1" class="feed-results-heading feed-filter-bar">
+        <div class="feed-filters" role="group" aria-label="认领状态">
+          <q-btn v-for="filter in statusFilters" :key="filter.key" unelevated no-caps :label="filter.label"
+            :aria-pressed="browse.status === filter.key" @click="browse.status = filter.key" />
+        </div>
+        <div class="feed-area">
+          <CampusAreaFilter :model-value="selectedArea" :areas="filterAreas" @update:model-value="filterArea" />
+        </div>
+      </div>
+    </template>
     <ItemTagWall v-if="wallView && displayedItems.length" :items="displayedItems" @select="feed.selectedId = $event" />
-    <div v-else-if="displayedItems.length" class="item-list">
+    <div v-else-if="!mapMode && featuredItem" class="glass-item-list">
+      <article :id="'item-' + featuredItem.id" class="item-row featured-item" :class="{ 'item-selected': feed.selectedId === featuredItem.id }">
+        <div class="featured-photo"><ItemPhoto :src="featuredItem.coverUrl" :alt="featuredItem.name" fit="contain" eager /></div>
+        <span class="featured-label">{{ currentPage === 1 ? '最新拾获' : '拾获物' }}</span>
+        <GlassSurface raised class="featured-caption">
+          <div class="list-item-copy">
+            <h3>{{ featuredItem.name }}</h3>
+            <p>{{ featuredItem.area?.label ?? '区域未标注' }} · {{ statusLabel(featuredItem.status) }}</p>
+          </div>
+          <q-btn unelevated no-caps class="list-item-action" :label="featuredItem.status === 'OPEN' ? '认领' : '查看'"
+            :aria-label="'详情：' + featuredItem.name" aria-haspopup="dialog" @click="openPreview(featuredItem)" />
+        </GlassSurface>
+      </article>
+      <section v-if="recentItems.length" class="recent-items" aria-label="最近拾获">
+        <h2>最近拾获</h2>
+        <article v-for="item in recentItems" :id="'item-' + item.id" :key="item.id" class="item-row recent-item" :class="{ 'item-selected': feed.selectedId === item.id }">
+          <div class="recent-photo"><ItemPhoto :src="item.coverUrl" :alt="item.name" /></div>
+          <div class="list-item-copy">
+            <h3>{{ item.name }}</h3><p>{{ item.area?.label ?? '区域未标注' }} · {{ statusLabel(item.status) }}</p>
+          </div>
+          <q-btn unelevated no-caps class="list-item-action" :label="item.status === 'OPEN' ? '认领' : '查看'"
+            :aria-label="'详情：' + item.name" aria-haspopup="dialog" @click="openPreview(item)" />
+        </article>
+      </section>
+    </div>
+    <IosGroup v-else-if="displayedItems.length" class="item-list">
       <article v-for="item in displayedItems" :id="'item-' + item.id" :key="item.id" class="item-row"
         :class="{ 'item-selected': feed.selectedId === item.id }">
         <div class="item-row-heading">
@@ -250,26 +294,23 @@ function openPreview(item: ItemCard) {
         </div>
         <button v-if="mapMode && item.area" type="button" class="item-row-place item-row-map-link"
           :aria-label="'在地图上查看' + item.area.label" @click="showOnMap(item.id)">
-          <q-icon name="place" size="15px" aria-hidden="true" /><span>{{ item.area.label }}</span>
+          <q-icon name="place" class="ios-small-icon" aria-hidden="true" /><span>{{ item.area.label }}</span>
         </button>
         <div v-else class="item-row-place">
-          <q-icon name="place" size="15px" aria-hidden="true" /><span>{{ item.area?.label ?? '区域未标注' }}</span>
+          <q-icon name="place" class="ios-small-icon" aria-hidden="true" /><span>{{ item.area?.label ?? '区域未标注' }}</span>
         </div>
         <q-btn flat no-caps color="primary" label="详情" icon-right="chevron_right" class="item-row-details"
           :aria-label="'详情：' + item.name" aria-haspopup="dialog" @click="openPreview(item)" />
       </article>
-    </div>
-    <q-card v-else-if="feed.loaded && !feed.loading && !feed.error" flat bordered class="state-card">
-      <q-icon name="inventory_2" size="30px" color="primary" />
-      <p>{{ feed.filters.q || feed.filters.areaId || (!mapMode && browse.status !== 'all') ? '当前没有符合条件的拾获物。' : '暂时没有拾获物。' }}</p>
+    </IosGroup>
+    <IosEmptyState v-else-if="feed.loaded && !feed.loading && !feed.error" title="暂无拾获物"
+      :description="feed.filters.q || feed.filters.areaId || (!mapMode && browse.status !== 'all') ? '当前没有符合条件的拾获物。' : '暂时没有拾获物。'">
       <q-btn outline color="primary" label="登记寻物" :to="{ name: 'report-new' }" />
-    </q-card>
+    </IosEmptyState>
     <ListLoading v-if="!displayedItems.length && (feed.loading || (!feed.loaded && !feed.error))" label="正在加载拾获物" />
-    <q-card v-else-if="feed.error" flat bordered class="state-card">
-      <q-icon name="error_outline" size="28px" color="negative" />
-      <p role="alert">{{ feed.error }}</p>
+    <IosEmptyState v-else-if="feed.error" error icon="error" title="加载失败" :description="feed.error">
       <q-btn outline color="primary" label="重试" @click="feed.load(!!feed.nextCursor, pageLimit)" />
-    </q-card>
+    </IosEmptyState>
     <nav v-if="displayedItems.length && (currentPage > 1 || hasNextPage || feed.nextCursor)" class="feed-pagination" aria-label="拾获物分页">
       <q-btn outline no-caps color="primary" icon="chevron_left" label="上一页"
         :disable="currentPage === 1" @click="turnPage(currentPage - 1)" />
@@ -277,43 +318,114 @@ function openPreview(item: ItemCard) {
       <q-btn outline no-caps color="primary" icon-right="chevron_right" label="下一页"
         :disable="!hasNextPage" @click="turnPage(currentPage + 1)" />
     </nav>
-    <q-btn unelevated color="accent" text-color="accent-ink" class="publish-fab" icon="add" label="我捡到了" to="/items/new" />
+    <q-btn v-if="mapMode" unelevated color="primary" class="publish-fab" icon="add" label="我捡到了" to="/items/new" />
     <ItemPreviewDialog v-model="previewOpen" :item="previewItem" @open-full="feed.selectedId = $event" />
   </section>
 </template>
 
 <style scoped>
-.feed-results-heading { scroll-margin-top: calc(var(--header-height) + 12px); }
-.feed-pagination { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; margin-block: 16px 6px; }
+.items-feed { display: grid; align-content: start; gap: var(--ios-space-3); container-type: inline-size; }
+.items-feed .ios-page-heading { margin: 0; }
+.items-search-card { display: grid; gap: var(--ios-space-2); }
+.items-search-card .feed-tools { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+.items-search-card .feed-tools :deep(.q-btn) { padding-inline: var(--ios-space-2); }
+.item-list-title { margin: 0; flex-wrap: wrap; gap: var(--ios-space-2); align-items: center; }
+.feed-filters { margin: 0; gap: var(--ios-space-2); }
+.feed-filters .q-chip { border-radius: var(--ios-button-radius); padding-inline: var(--ios-space-3); min-height: var(--ios-touch); font-size: var(--ios-subhead); font-weight: 500; }
+.feed-results-heading { scroll-margin-top: calc(var(--header-height) + var(--ios-space-3)); }
+.feed-pagination { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--ios-space-2); margin-block: var(--ios-space-2); }
 .feed-pagination > :first-child { justify-self: start; }
 .feed-pagination > :last-child { justify-self: end; }
-.feed-pagination .q-btn { padding-inline: 8px; }
-.feed-pagination .q-btn :deep(.on-left) { margin-right: 2px; }
-.feed-pagination .q-btn :deep(.on-right) { margin-left: 2px; }
-.feed-page-number { color: var(--muted); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.item-list { border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; background: var(--surface); }
+.feed-pagination .q-btn { padding-inline: var(--ios-space-2); }
+.feed-pagination .q-btn :deep(.on-left) { margin-right: var(--ios-space-1); }
+.feed-pagination .q-btn :deep(.on-right) { margin-left: var(--ios-space-1); }
+.feed-page-number { color: var(--muted); font-size: var(--ios-caption); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .item-row {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px 12px;
-  min-height: 58px;
-  padding: 8px 12px;
-  scroll-margin-block: 74px;
+  gap: var(--ios-space-1) var(--ios-space-3);
+  min-height: var(--ios-space-6);
+  padding: var(--ios-space-2) var(--ios-space-3);
+  scroll-margin-block: calc(var(--header-height) + var(--ios-space-2));
 }
 .item-row + .item-row { border-top: 1px solid var(--border); }
-.item-row.item-selected { background: var(--accent); color: var(--on-accent); }
-.item-row-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.item-row-heading h3 { margin: 0; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.items-feed:not(.glass-feed) .item-row.item-selected { background: var(--accent); color: var(--on-accent); }
+.item-row-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ios-space-1) var(--ios-space-2); min-width: 0; }
+.item-row-heading h3 { margin: 0; font-size: var(--ios-body); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .item-row-heading :deep(.q-chip) { margin: 0; }
-.item-row-place { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--muted); font-size: 13px; }
+.item-row-place { display: inline-flex; align-items: center; gap: var(--ios-space-1); min-width: 0; color: var(--muted); font-size: var(--ios-caption); }
 .item-row-place span { min-width: 0; overflow-wrap: anywhere; }
 .item-row-map-link { border: 0; background: transparent; padding: 0; text-align: left; cursor: pointer; color: var(--primary); }
-.item-row-map-link:hover span { text-decoration: underline; text-underline-offset: 2px; }
-.item-row-details { grid-column: 3; justify-self: end; min-height: 44px; padding-inline: 8px; white-space: nowrap; }
-.item-row-details :deep(.on-right) { margin-left: 2px; font-size: 18px; }
-@media (max-width: 600px) {
-  .item-row { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; }
+.item-row-map-link:hover span { text-decoration: underline; }
+.item-row-details { grid-column: 3; justify-self: end; min-height: var(--ios-touch); padding-inline: var(--ios-space-2); white-space: nowrap; }
+.item-row-details :deep(.on-right) { margin-left: var(--ios-space-1); font-size: var(--ios-icon-small); }
+.publish-fab { border-radius: var(--ios-button-radius); }
+@container (max-width: 560px) {
+  .items-search-card .feed-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .items-search-card .feed-tools :deep(.campus-area-filter) { grid-column: 1 / -1; }
+  .item-row { grid-template-columns: minmax(0, 1fr) auto; gap: var(--ios-space-1) var(--ios-space-2); }
   .item-row-details { grid-column: 2; grid-row: 1 / 3; }
+}
+
+/* The home design is isolated from the shared map presentation. */
+.glass-feed { --primary: var(--glass-accent); --muted: var(--glass-muted); gap: 14px; padding-bottom: 16px; color: var(--glass-ink); }
+.glass-feed-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.glass-feed-heading h1 { font-size: 34px; line-height: 42px; font-weight: 700; letter-spacing: 0; }
+.feed-date { font-size: 13px; font-weight: 600; color: var(--glass-muted); }
+.feed-publish { --glass-radius: 22px; min-height: 44px; padding-inline: 14px; font-size: 14px; }
+.feed-publish :deep(.on-left) { margin-right: 6px; }
+.glass-feed .items-search-card { --glass-radius: 24px; padding: 8px; gap: 4px; }
+.glass-feed .feed-search :deep(.q-field__control) { border-radius: 22px; background: rgb(255 255 255 / 68%); }
+.glass-feed .feed-search :deep(.q-field__control::before) { border-color: transparent; }
+.glass-feed .feed-search :deep(.q-field__native) { font-size: 14px; }
+.glass-feed .feed-search .q-btn { border-radius: 22px; background: #1d1d1f !important; font-size: 14px; }
+.glass-feed .items-search-card .feed-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.glass-feed .feed-tools .q-btn { color: var(--glass-accent) !important; font-size: 14px; }
+.feed-view-glass { --glass-radius: 24px; display: flex; gap: 4px; padding: 4px; }
+.feed-view-glass .q-btn { flex: 1 1 0; min-height: 40px; border-radius: 20px; font-size: 14px; font-weight: 700; color: var(--glass-ink); }
+.feed-view-glass .q-btn[aria-pressed='true'] { background: #fff; }
+.feed-filter-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.glass-feed .feed-filters { gap: 8px; flex-wrap: nowrap; }
+.glass-feed .feed-filters .q-btn { min-height: 44px; padding-inline: 16px; border-radius: 22px; font-size: 14px; font-weight: 600; color: var(--glass-ink); background: rgb(255 255 255 / 60%); white-space: nowrap; }
+.glass-feed .feed-filters .q-btn[aria-pressed='true'] { background: #1d1d1f; color: #fff; }
+.feed-area { flex: 0 1 auto; min-width: 0; max-width: 100%; margin-inline-start: auto; }
+.feed-area :deep(.area-trigger) { color: var(--glass-accent) !important; padding-inline: 0; font-size: 14px; min-height: 44px; }
+.feed-area :deep(.area-trigger.q-btn--outline::before) { border: 0; }
+.feed-area :deep(.area-trigger .q-icon.on-left) { display: none; }
+.feed-area :deep(.area-trigger .q-icon.on-right) { margin-left: 2px; font-size: 16px; }
+.feed-area :deep(.area-trigger .block) { white-space: normal; }
+.glass-item-list { display: grid; gap: 14px; }
+.glass-item-list .item-row { padding: 0; border: 0; min-width: 0; }
+.glass-item-list .item-selected { outline: 2px solid var(--glass-accent); outline-offset: 2px; }
+.featured-item { display: block; position: relative; height: 260px; overflow: hidden; border-radius: 26px; background: linear-gradient(160deg, #7fa2ff, #b9a4f5 55%, #f4b8d0); box-shadow: 0 14px 32px rgb(70 80 160 / 25%); }
+.featured-photo { position: absolute; inset: 10px 20px 76px; display: grid; place-items: center; overflow: hidden; border-radius: 18px; }
+.featured-photo :deep(.q-img) { width: 100%; height: 100%; }
+.featured-photo :deep(.photo-placeholder) { background: transparent; }
+.featured-label { position: absolute; top: 18px; left: 20px; background: rgb(255 255 255 / 82%); border-radius: 14px; padding: 4px 10px; font-size: 13px; font-weight: 700; }
+.featured-caption { --glass-radius: 18px; position: absolute; inset: auto 10px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; min-height: 68px; }
+.list-item-copy { flex: 1; min-width: 0; }
+.list-item-copy h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.list-item-copy p { color: var(--glass-muted); font-size: 13px; margin-top: 3px; overflow-wrap: anywhere; line-height: 1.35; }
+.featured-caption .list-item-copy h3 { font-size: 17px; font-weight: 700; }
+.featured-caption .list-item-copy p { font-size: 12px; color: #33333a; }
+.list-item-action { flex: none; min-width: 72px; min-height: 44px; border-radius: 22px; font-weight: 700; font-size: 15px; background: rgb(120 120 128 / 14%); color: var(--glass-accent); }
+.featured-caption .list-item-action { background: #fff; }
+.recent-items h2 { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+.glass-item-list .recent-item { display: flex; align-items: center; gap: 14px; min-height: 76px; padding-block: 8px; }
+.recent-photo { flex: 0 0 60px; width: 60px; height: 60px; border-radius: 15px; overflow: hidden; background: rgb(255 255 255 / 45%); }
+.recent-photo :deep(.q-img) { width: 100%; height: 100%; }
+.recent-photo :deep(.photo-placeholder) { background: transparent; }
+.glass-feed .feed-pagination .q-btn { color: var(--glass-accent) !important; background: rgb(255 255 255 / 55%); }
+@container (min-width: 680px) {
+  .glass-feed .items-search-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .glass-item-list { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .featured-item { height: 340px; position: sticky; top: calc(var(--header-height) + 18px); }
+}
+@container (max-width: 355px) {
+  .glass-feed .feed-filters { gap: 5px; }
+  .glass-feed .feed-filters .q-btn { padding-inline: 12px; }
+  .feed-area :deep(.area-trigger) { font-size: 13px; }
+  .feed-area :deep(.area-trigger .q-icon.on-right) { display: none; }
 }
 </style>

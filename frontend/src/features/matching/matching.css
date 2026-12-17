@@ -50,10 +50,14 @@
 
 .match-badges span {
   padding: 3px 8px;
-  border-radius: 9px;
-  background: var(--accent);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 72%);
   color: var(--primary);
 }
+.match-heading h2 { font-weight: 700; }
+.match-heading > strong { color: var(--glass-accent); font-size: 14px; }
+.match-panel .candidate-filter[aria-pressed='true'] { background: #1d1d1f; color: #fff; }
+.match-panel .match-facts { padding-block: 8px; }
 
 .match-list {
   display: grid;

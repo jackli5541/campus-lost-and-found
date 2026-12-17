@@ -20,13 +20,17 @@ const server = http.createServer((req, res) => {
   const browser = await chromium.launch({ headless: true })
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
-    async function assertCenteredAssistant() {
-      const boxes = await page.locator('.bottom-nav-inner .q-route-tab, .bottom-nav-inner .assistant-nav, .bottom-nav-inner a.q-tab').evaluateAll(elements =>
+    async function assertSeparateAssistant() {
+      const boxes = await page.locator('.bottom-nav-inner a.q-tab').evaluateAll(elements =>
         elements.map(element => ({ label: element.innerText.trim().split('\n').at(-1), x: element.getBoundingClientRect().x, width: element.getBoundingClientRect().width })))
       const assistant = await page.locator('nav .assistant-nav').boundingBox()
-      assert.ok(assistant && Math.abs(assistant.x + assistant.width / 2 - page.viewportSize().width / 2) < 2, 'Assistant must be horizontally centered')
+      assert.ok(await page.locator('nav .assistant-nav').getByText('寻物助手', { exact: true }).isVisible())
+      const desktop = page.viewportSize().width >= 1150
+      const nav = await page.locator('.bottom-nav-inner').boundingBox()
+      assert.ok(assistant && Math.abs(assistant.width - assistant.height) < 1, 'Assistant button must be circular')
+      assert.ok(desktop ? assistant.y >= nav.y + nav.height : assistant.x >= nav.x + nav.width, 'Assistant must sit outside the main navigation')
       const order = boxes.sort((a, b) => a.x - b.x).map(box => box.label)
-      assert.deepEqual(order, ['招领', '寻物', '寻物助手', '地图', '我的'])
+      assert.deepEqual(order, ['招领', '寻物', '地图', '我的'])
     }
     async function assertAssistantTheme() {
       const colors = await page.locator('#assistant-panel').evaluate(panel => {
@@ -37,12 +41,12 @@ const server = http.createServer((req, res) => {
           assistantPrimary: assistant.getPropertyValue('--primary').trim(),
           ink: theme.getPropertyValue('--ink').trim(),
           assistantInk: assistant.getPropertyValue('--ink').trim(),
-          logo: getComputedStyle(panel.querySelector('.assistant-logo')).backgroundImage,
+          logo: getComputedStyle(panel.querySelector('.assistant-brand > .q-icon')).color,
         }
       })
       assert.equal(colors.assistantPrimary, colors.primary, 'Assistant should inherit the system primary color')
       assert.equal(colors.assistantInk, colors.ink, 'Assistant should inherit system text color')
-      assert.match(colors.logo, /linear-gradient/, 'AI logo should retain its signature gradient')
+      assert.equal(colors.logo, 'rgb(0, 98, 204)', 'Assistant icon should use the system accent')
     }
     await page.addInitScript(() => {
       const start = document.startViewTransition?.bind(document)
@@ -52,20 +56,7 @@ const server = http.createServer((req, res) => {
         return start(update)
       }
     })
-    // Stub the SDK script and simulate a deliberate map click without contacting AMap.
-    await page.route('https://webapi.amap.com/maps?**', route => route.fulfill({
-      contentType: 'application/javascript',
-      body: `window.AMap = {
-        Map: class { constructor(container) { this.container = container }
-          on(type, callback) {
-            if (type === 'complete') setTimeout(callback, 0);
-            if (type === 'click') this.container.addEventListener('click', () => callback({ lnglat: { getLat: () => 27.90123, getLng: () => 120.70456 } }));
-          }
-          add() {} destroy() {}
-        },
-        Marker: class { setPosition() {} }
-      }; window.___onAPILoaded();`
-    }))
+    await require('./amap-fixture.cjs').mockAmap(page)
     const writes = []
     const item = {
       id: '12345678-1234-1234-1234-123456789abc', name: '蓝色笔记本', description: '蓝色封皮',
@@ -109,7 +100,7 @@ const server = http.createServer((req, res) => {
       await route.fulfill({ json: { data } })
     })
     await page.goto('http://127.0.0.1:' + server.address().port + '/items')
-    await assertCenteredAssistant()
+    await assertSeparateAssistant()
     await page.locator('nav .assistant-nav').click()
     await assertAssistantTheme()
     if (process.env.ASSISTANT_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.ASSISTANT_SCREENSHOT_DIR, 'assistant-theme-mobile.png') })
@@ -126,6 +117,14 @@ const server = http.createServer((req, res) => {
     await page.getByLabel('私密核验线索（可选，仅本次提交）').fill('首页有我自己写下的特殊标记')
     await confirmation.click()
     assert.equal(writes.length, 0, 'No map point must block submission')
+    await page.evaluate(() => { window.mockLocationFailure = true })
+    await panel.getByRole('button', { name: '定位当前位置' }).click()
+    await panel.getByText(/无法获取当前位置/).waitFor()
+    assert.equal(await panel.getByText(/已标记位置/).count(), 0)
+    await page.evaluate(() => { window.mockLocationFailure = false })
+    await panel.getByRole('button', { name: '定位当前位置' }).click()
+    await panel.getByText(/估计精度约 23 米/).waitFor()
+    await panel.getByText(/27.92510, 120.70480/).waitFor()
     await panel.getByLabel('遗失位置地图').click()
     await panel.getByText(/已标记位置/).waitFor()
     await confirmation.click()
@@ -152,7 +151,7 @@ const server = http.createServer((req, res) => {
     await panel.locator('.assistant-source').getByText(item.name, { exact: false }).waitFor()
 
     await page.setViewportSize({ width: 1440, height: 900 })
-    await assertCenteredAssistant()
+    await assertSeparateAssistant()
     await assertAssistantTheme()
     if (process.env.ASSISTANT_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.ASSISTANT_SCREENSHOT_DIR, 'assistant-theme-desktop.png') })
     await page.getByRole('button', { name: '返回', exact: true }).click()

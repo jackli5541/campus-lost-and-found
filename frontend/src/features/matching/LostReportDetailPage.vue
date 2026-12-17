@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GlassSurface from '../../components/GlassSurface.vue'
 import PageBack from '../../components/PageBack.vue'
 import { onMounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
@@ -85,13 +86,13 @@ onMounted(load)
   <section class="match-page">
     <PageBack :fallback="{ name: 'my-reports' }" />
     <h1>寻物登记详情</h1>
-    <p v-if="loading" class="card state-card" role="status">正在加载寻物登记…</p>
-    <div v-else-if="failure" class="card state-card">
+    <p v-if="loading" class="card state-card glass-surface" role="status">正在加载寻物登记…</p>
+    <div v-else-if="failure" class="card state-card glass-surface">
       <p role="alert">{{ failure }}</p>
       <button type="button" class="button secondary" @click="load">重试</button>
     </div>
     <template v-else-if="detail">
-      <article class="card match-panel">
+      <GlassSurface as="article" class="match-panel">
         <div class="match-heading">
           <h2>{{ detail.report.category.label }} · {{ detail.report.area.label }}</h2>
           <strong>{{ reportStatusLabel[detail.report.status] }}</strong>
@@ -123,16 +124,16 @@ onMounted(load)
         >
           查看我的认领
         </RouterLink>
-      </article>
-      <article class="card match-panel">
+      </GlassSurface>
+      <GlassSurface as="article" class="match-panel">
         <LostNoticeManager :key="detail.report.version" :report-id="id" :report="detail.report" :expanded="route.query.notice === '1'" />
-      </article>
+      </GlassSurface>
       <CandidateList perspective="seeker" :subject-id="id" />
     </template>
 
     <dialog
       ref="confirmation"
-      class="item-dialog"
+      class="item-dialog glass-surface glass-surface--raised"
       aria-labelledby="close-report-heading"
       @cancel="closing && $event.preventDefault()"
     >
