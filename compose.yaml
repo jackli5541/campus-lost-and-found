@@ -1,0 +1,72 @@
+name: campus-lost-found
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-campus_lost_found}
+      POSTGRES_USER: ${POSTGRES_USER:-campus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      API_ADDRESS: 0.0.0.0
+      API_PORT: 8080
+      JDBC_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-campus_lost_found}
+      DB_USER: ${POSTGRES_USER:-campus}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN in .env}
+      MEDIA_DIRECTORY: /data/media
+      ASSISTANT_API_BASE: ${ASSISTANT_API_BASE:-}
+      ASSISTANT_API_KEY: ${ASSISTANT_API_KEY:-}
+      ASSISTANT_CHAT_MODEL: ${ASSISTANT_CHAT_MODEL:-}
+      ASSISTANT_ROUTE_MODEL: ${ASSISTANT_ROUTE_MODEL:-}
+      ASSISTANT_VISION_MODEL: ${ASSISTANT_VISION_MODEL:-}
+      ASSISTANT_SPEECH_MODEL: ${ASSISTANT_SPEECH_MODEL:-}
+    volumes:
+      - media-data:/data/media
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/v1/catalog/categories"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_AMAP_KEY: ${VITE_AMAP_KEY:-}
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
+      TLS_MODE: ${TLS_MODE:-internal_tls}
+      AMAP_SECURITY_CODE: ${AMAP_SECURITY_CODE:-}
+    ports:
+      - "${WEB_HTTP_BIND:-80}:80"
+      - "${WEB_HTTPS_BIND:-443}:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  media-data:
+  caddy-data:
+  caddy-config:

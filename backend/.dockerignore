@@ -1,0 +1,4 @@
+target/
+campus-media/
+.env*
+*.log

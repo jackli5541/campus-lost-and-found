@@ -1,0 +1,33 @@
+(internal_tls) {
+	tls internal
+}
+
+(public_ip_tls) {
+	tls {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			profile shortlived
+		}
+	}
+}
+
+{$SITE_ADDRESS} {
+	import {$TLS_MODE:internal_tls}
+	encode gzip zstd
+	root * /srv
+
+	handle /api/v1/* {
+		reverse_proxy backend:8080
+	}
+
+	handle_path /_AMapService/* {
+		uri query jscode {env.AMAP_SECURITY_CODE}
+		reverse_proxy https://restapi.amap.com {
+			header_up Host restapi.amap.com
+		}
+	}
+
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}

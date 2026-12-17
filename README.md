@@ -2,6 +2,52 @@
 
 当前支持邮箱注册、登录、恢复会话、修改昵称与头像、退出。游客可按关键词搜索拾获物、查看详情和校园地图。发布者登录后可上传主图、发布和管理自己的拾获物。用户可登记遗失物品、查看匹配线索、申请认领并跟进线下交接。
 
+## Docker 部署
+
+在 Linux 服务器安装 Docker Engine 和 Docker Compose 插件后，克隆本仓库。Compose 会构建 Vue 前端（Caddy 提供静态文件和 HTTPS）、Java 21 后端，并启动 PostgreSQL 18。服务器上无需另外安装 Node.js、Java 或 PostgreSQL。
+
+```bash
+git clone https://github.com/jackli5541/campus-lost-and-found.git
+cd campus-lost-and-found
+cp .env.example .env
+chmod 600 .env
+nano .env
+```
+
+将 `.env` 中 `SITE_ADDRESS` 与 `APP_ORIGIN` 改为实际访问地址，例如 `https://你的服务器IP`（用实际 IP 替换，末尾不加 `/`），并填写强 `POSTGRES_PASSWORD`。可以通过 `openssl rand -hex 24` 生成口令。
+
+- 公网 IP 演示：将 `TLS_MODE` 设为 `public_ip_tls`，服务器须拥有可从互联网直接访问的公网 IP，并开放 TCP 80、443 端口。Caddy 使用 Let's Encrypt ACME 的 `shortlived` 配置申请、续期短期 IP 证书。
+- 内网 IP 演示：将 `TLS_MODE` 设为 `internal_tls`。Caddy 使用自身 CA 签发 HTTPS 证书。如要完整演示登录、录音等功能，在各演示设备上安装并信任该 CA 的根证书。仅分发公开根证书，服务器 CA 私钥保存在 Docker 卷中。
+- 地图和寻物助手可选配。高德 Web Key 及安全密钥填入 `VITE_AMAP_KEY`、`AMAP_SECURITY_CODE`，AI 网关和模型配置使用 `ASSISTANT_*` 环境变量。配置文件勿提交到仓库。
+
+启动并检查服务：
+
+```bash
+sudo docker compose up -d --build --wait
+sudo docker compose ps
+sudo docker compose logs --tail=50 backend web
+```
+
+在浏览器打开配置的 HTTPS 地址。如果使用内网证书，可在启动后导出根证书并在演示设备的系统可信根证书库中导入：
+
+```bash
+sudo docker compose cp web:/data/caddy/pki/authorities/local/root.crt ./campus-root.crt
+```
+
+已有公网 IP 证书的访问者可以直接使用 HTTPS 链接。正式演示前确认登录、地图、图片上传和 AI 助手所需的配置均可用。
+
+后续更新：
+
+```bash
+git pull --ff-only
+sudo docker compose up -d --build --wait
+sudo docker compose ps
+```
+
+停止服务使用 `sudo docker compose down`。数据库、媒体文件和核验密钥保存于 `postgres-data`、`media-data` 卷，证书保存在 Caddy 数据卷中。日常更新和停机后数据仍保留，勿在需要保留数据时使用 `docker compose down -v`。本地开发库中的已有数据若需用于演示，应另行迁移数据库和对应媒体目录（包括 `.proof-key`）。
+
+部署入口使用 80 和 443 端口，后端与数据库仅在 Compose 内部网络访问。
+
 ## 本地启动
 
 需要 Java 21、Maven、Node.js 22.12+ 和 PostgreSQL 18。创建一个空数据库，例如 `campus_lost_found`，并准备有权对该库执行迁移的 PostgreSQL 账号。
@@ -45,19 +91,22 @@ npm run dev
 
 ## 寻物助手
 
-底部「寻物助手」在各页面共用。发布页可使用表单已选的物品照片生成描述，寻物登记页可校对录音转写、分析行程和选定候选区域。发送图片、录音或行程前须主动确认，草稿需再次确认才能填入表单。正式发布、登记及其他业务操作仍由用户自行提交。服务不可用时可以继续手动填写。
+底部「寻物助手」在各页面共用，支持多轮聊天。点击聊天提示或输入 `/` 可以选择图片描述、遗失路线回溯技能，也可以直接提问，由模型通过工具调用选择适用的技能。发布页可使用表单已选的物品照片生成描述，寻物登记页可校对录音转写、分析行程和选定候选区域。首次发送前须主动同意将本次对话中发送的材料和近期对话提供给模型，之后可连续发送，也可随时取消勾选；清空对话或切换账号后需重新确认。草稿需确认才能填入表单。正式发布、登记及其他业务操作仍由用户自行提交。服务不可用时可以继续手动填写。
 
-后端通过环境变量读取兼容 Chat Completions 和 Audio Transcriptions 的模型服务配置。提供者支持带图片的消息、JSON 对象响应和浏览器录音格式后，可在同一后端进程中启用三个任务。
+后端通过环境变量读取兼容 Chat Completions 和 Audio Transcriptions 的模型服务配置。聊天模型需要支持 Chat Completions 的 Function Calling（`tools`、`tool_calls` 和 `tool` 消息），图片描述模型需要支持带图片的消息，路线分析模型需要支持 JSON 对象响应，语音模型需要支持浏览器录音格式。
+
+本地使用时，将根目录的 `.env.example` 复制到 `.local/assistant-provider.env` 并填入 API Key。后端启动时会读取该文件。模板已填写学校网关地址和 `deepseek-flash`，可用于聊天与路线回溯。图片描述和录音转写各需相应的模型。部署时也可以直接设置同名环境变量。
 
 | 环境变量 | 用途 |
 | --- | --- |
 | `ASSISTANT_API_BASE` | 服务的 HTTPS 基础地址，包含 API 版本路径，如 `https://api.openai.com/v1`。本机测试可用回环 HTTP。 |
 | `ASSISTANT_API_KEY` | 服务端读取的模型服务密钥。本机独立运行可用 `Read-Host -MaskInput` 读入口令。 |
+| `ASSISTANT_CHAT_MODEL` | 支持函数工具调用的对话模型，未单独指定时使用路线分析模型。 |
 | `ASSISTANT_VISION_MODEL` | 提供者支持图片输入的模型标识。 |
 | `ASSISTANT_ROUTE_MODEL` | 提供者支持 `json_object` 响应格式的文本模型标识。 |
 | `ASSISTANT_SPEECH_MODEL` | 提供者支持音频转写的模型标识。 |
 
-模型地址及模型名配置后需要重启后端。联调使用虚构行程和普通物品图片。真机需经同源 HTTPS 访问，同时验证浏览器麦克风权限、键盘和录音格式。图片和录音只作为当前请求输入处理，助手对话保留在当前页面会话中，账号变更时清空。
+模型地址及模型名配置后需要重启后端。联调使用虚构行程和普通物品图片。真机需经同源 HTTPS 访问，同时验证浏览器麦克风权限、键盘和录音格式。图片和录音只作为当前请求输入处理，近期最多八轮对话作为后续消息的上下文，助手对话保留在当前页面会话中，切换底部导航时收起并保留，账号变更时清空。
 
 发布表单在此浏览器按账号和表单保存草稿，普通草稿保留七天。响应中断时保留待核实提交标识，重开后可核对或重试，超过幂等窗口时请先到「我的发布」核对结果。
 

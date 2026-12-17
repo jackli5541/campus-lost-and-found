@@ -22,7 +22,7 @@ const motion = useTagWallMotion()
             class="tag-wall-item" :aria-labelledby="'tag-title-' + item.id" :aria-describedby="'tag-meta-' + item.id"
             @dragstart.prevent @pointerdown="motion.pointerDown(item.id, $event)"
             @pointermove="motion.pointerMove(item.id, $event)" @pointerup="motion.pointerEnd(item.id, $event)"
-            @pointercancel="motion.pointerEnd(item.id, $event)" @lostpointercapture="motion.pointerEnd(item.id, $event)"
+            @pointercancel="motion.pointerEnd(item.id, $event)" @lostpointercapture.self="motion.pointerEnd(item.id, $event)"
             @pointerleave="motion.pointerLeave(item.id, $event)" @click.capture="motion.guardClick(item.id, $event)"
             @click="$emit('select', item.id)">
             <div class="tag-wall-photo" :data-shared-photo="item.id" :style="sharedItemStyle(item.id, 'photo')">
@@ -54,7 +54,7 @@ const motion = useTagWallMotion()
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   padding: clamp(10px, 3vw, 22px);
-  overflow: hidden;
+  isolation: isolate;
   background: radial-gradient(circle, var(--border) 1px, transparent 1.2px) 0 0 / 16px 16px, var(--surface);
 }
 .tag-wall-grid {
@@ -64,6 +64,8 @@ const motion = useTagWallMotion()
 }
 .tag-wall-slot { position: relative; display: grid; padding-top: 3px; min-width: 0; }
 .tag-wall-slot:focus-within, .tag-wall-slot:hover { z-index: 1; }
+.tag-wall-slot[data-moving] { z-index: 2; }
+.tag-wall-slot[data-foreground] { z-index: 3; }
 .tag-wall-rail {
   position: absolute;
   inset: 4px calc(var(--tag-gap) / -2) auto;
@@ -78,8 +80,9 @@ const motion = useTagWallMotion()
   min-width: 0;
   padding-top: 15px;
   transform-origin: 50% 3px;
-  transform: rotate(var(--swing, 0rad));
+  transform: rotate(0);
 }
+.tag-wall-slot[data-moving] > .tag-wall-swing { will-change: transform; }
 .tag-wall-rope {
   position: absolute;
   z-index: 1;

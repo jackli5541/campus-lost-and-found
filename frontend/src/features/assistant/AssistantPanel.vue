@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { errorMessage } from '../../services/api'
 import { formatTime } from '../../services/items'
 import { useAuthStore } from '../../stores/auth'
 import { toCampusInput } from '../matching/reportDisplay'
-import { assistantApi } from './assistantApi'
+import { assistantApi, type AssistantSkill } from './assistantApi'
 import { useAssistantStore, type AssistantResult, type RouteFields } from './assistantStore'
 import { useAssistantRecording } from './useAssistantRecording'
 
+const AssistantMarkdown = defineAsyncComponent(() => import('./AssistantMarkdown.vue'))
 const route = useRoute()
 const auth = useAuthStore()
 const assistant = useAssistantStore()
@@ -19,6 +20,7 @@ const history = ref<HTMLElement>()
 const draft = ref('')
 const image = shallowRef<File>()
 const imageInput = ref<HTMLInputElement>()
+const messageInput = ref<HTMLTextAreaElement>()
 const following = ref(true)
 const full = ref(false)
 const consent = ref(false)
@@ -27,19 +29,28 @@ const active = shallowRef<AbortController>()
 const busy = computed(() => !!active.value)
 const account = computed(() => auth.status === 'user' ? auth.profile?.id : undefined)
 const viewportHeight = ref(0)
+const popup = ref<'skills' | 'describe' | 'route' | null>(null)
 let trigger: HTMLElement | null = null
+let scrollPending = false
 
 type Entry = {
   id: string
-  input: string
-  source: string | null
   result: AssistantResult
   target: string | null
   fields: RouteFields
   applied: boolean
 }
-const entries = ref<Entry[]>([])
+type Message = { id: string; input: string; source: string | null; imageName: string | null }
+type Exchange = Message & { answer: string; memory: string; cards: Entry[] }
+const exchanges = ref<Exchange[]>([])
+const pending = ref<Message>()
+const pendingAnswer = ref('')
+const runningTools = ref(false)
 const phaseLabel = { LAST_POSSESSED: '最后确认持有', PASSED: '经过', FIRST_MISSING: '首次发现遗失' }
+const skills = [
+  { id: 'describe' as const, icon: 'photo_camera', label: '根据照片生成拾获描述', detail: '识别物品外观，生成可编辑的描述草稿' },
+  { id: 'route' as const, icon: 'route', label: '帮我回忆可能遗失的路线', detail: '根据行程梳理遗失时间和排查区域' },
+]
 
 const pageSource = computed(() => {
   switch (route.name) {
@@ -50,61 +61,90 @@ const pageSource = computed(() => {
     case 'item-detail':
       return assistant.publicItem?.id === route.params.id ? assistant.publicItem.title : '拾获物详情'
     case 'report-new': case 'report-edit': return '寻物登记表单'
+    case 'my-comments': return '我的评论'
+    case 'profile': return '我的'
+    case 'my-items': return '我的发布'
+    case 'my-reports': return '我的寻物登记'
+    case 'report-detail': return '寻物登记详情'
+    case 'conversations': case 'conversation': return '我的留言'
+    case 'my-claims': return '我的认领'
+    case 'claim-apply': case 'claim-detail': case 'item-claims': return '认领交接'
+    case 'item-candidates': return '匹配线索'
     default: return '站内页面'
   }
 })
 const currentForm = computed(() => assistant.form?.path === route.path ? assistant.form : undefined)
 const formImage = computed(() => currentForm.value?.kind === 'item' ? currentForm.value.selectedImage() : undefined)
-const suggestions = computed(() => {
-  if (following.value && currentForm.value?.kind === 'item') {
-    return ['用我选的照片生成描述', '描述照片里物品的公开外观']
-  }
-  if (following.value && currentForm.value?.kind === 'report') {
-    return ['我最后一次确认物品还在是……', '我发现物品不见之前经过了……']
-  }
-  return ['根据照片生成拾获描述', '帮我回忆可能遗失的路线']
-})
-const selectedMode = computed(() => {
-  if (assistant.mode !== 'auto') return assistant.mode
-  if (image.value) return 'describe'
-  if (/照片|图片|生成描述|外观/.test(draft.value)) return 'describe'
-  if (draft.value.trim() && ((following.value && currentForm.value?.kind === 'report')
-      || /遗失|丢|经过|不见|路线|确认|之后|之前/.test(draft.value))) return 'route'
-  return 'auto'
-})
+const selectedSkill = computed(() => skills.find(skill => skill.id === assistant.mode))
+const canSend = computed(() => !busy.value && !recording.value && !asking.value && !audio.value
+  && (draft.value.trim().length > 0 || !!image.value))
 
 function resetMaterial() {
   draft.value = ''
   image.value = undefined
   if (imageInput.value) imageInput.value.value = ''
   recorder.cancel()
-  consent.value = false
   failure.value = ''
+  assistant.mode = 'auto'
+  popup.value = null
 }
 
 function cancel() {
   active.value?.abort()
   active.value = undefined
+  pending.value = undefined
+  pendingAnswer.value = ''
+  runningTools.value = false
+}
+
+function stopReply() {
+  if (!pendingAnswer.value) {
+    cancel()
+    return
+  }
+  active.value?.abort()
+  active.value = undefined
+  failure.value = '已停止生成，可以重新发送'
 }
 
 function clearConversation() {
   cancel()
   resetMaterial()
-  entries.value = []
+  consent.value = false
+  exchanges.value = []
 }
 
 watch(account, clearConversation, { flush: 'sync' })
-watch(() => assistant.mode, resetMaterial, { flush: 'sync' })
 watch(() => assistant.open, async open => {
   if (open) {
     trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
     await nextTick()
     panel.value?.focus({ preventScroll: true })
+    if (scrollPending) scrollToEnd()
   } else {
-    full.value = false
-    trigger?.focus({ preventScroll: true })
+    if (asking.value) recorder.cancel()
+    if (recording.value) recorder.stop()
+    if (panel.value?.contains(document.activeElement)) trigger?.focus({ preventScroll: true })
   }
 })
+
+watch(draft, value => {
+  if (value.trim() === '/') popup.value = 'skills'
+})
+
+function scrollToEnd() {
+  scrollPending = !assistant.open
+  if (!assistant.open) return
+  void nextTick(() => {
+    if (history.value) history.value.scrollTop = history.value.scrollHeight
+  })
+}
+
+function followReply() {
+  const log = history.value
+  if (!assistant.open || (log && log.scrollHeight - log.scrollTop - log.clientHeight < 64)) scrollToEnd()
+}
+
 
 function updateViewport() {
   viewportHeight.value = window.visualViewport?.height ?? window.innerHeight
@@ -119,10 +159,29 @@ onBeforeUnmount(() => {
 })
 
 function close() {
-  if ((recording.value || asking.value)
-      && !window.confirm('关闭面板会取消本次录音，是否继续？')) return
-  if (recording.value || asking.value) recorder.cancel()
   assistant.open = false
+}
+
+function escapePanel() {
+  if (popup.value) popup.value = null
+  else close()
+}
+
+function selectSkill(skill: Exclude<AssistantSkill, 'auto'>) {
+  assistant.mode = skill
+  if (draft.value.trim() === '/') draft.value = ''
+  popup.value = skill
+  failure.value = ''
+}
+
+function focusMessage() {
+  popup.value = null
+  void nextTick(() => messageInput.value?.focus())
+}
+
+function clearSkill() {
+  assistant.mode = 'auto'
+  popup.value = null
 }
 
 function attach(file: File | undefined) {
@@ -132,71 +191,32 @@ function attach(file: File | undefined) {
     return
   }
   image.value = file
-  consent.value = false
   failure.value = ''
+  popup.value = null
 }
 
 function removeAttachment() {
   image.value = undefined
   if (imageInput.value) imageInput.value.value = ''
-  consent.value = false
 }
 
-async function run(type: 'describe' | 'route' | 'transcribe') {
-  if (!account.value || busy.value || (type !== 'transcribe' && recording.value)) return
+async function transcribe() {
+  if (!account.value || busy.value || !audio.value) return
   if (!consent.value) {
-    failure.value = '请确认同意发送本次选中的材料'
+    failure.value = '请先勾选发送确认'
     return
   }
-  const text = draft.value.trim()
-  const file = image.value
   const clip = audio.value
-  const source = following.value ? pageSource.value : null
-  const target = currentForm.value
-  if ((type === 'describe' && !file) || (type === 'route' && !text) || (type === 'transcribe' && !clip)) {
-    failure.value = type === 'describe' ? '请先选择一张物品图片' : '请先提供需要处理的内容'
-    return
-  }
   failure.value = ''
   const job = new AbortController()
   active.value = job
   try {
-    if (type === 'transcribe' && clip) {
-      const result = await auth.withSession(csrf => assistantApi.transcribe(clip, csrf, job.signal))
-      if (active.value !== job) return
-      draft.value = [draft.value.trim(), result.transcript].filter(Boolean).join('\n')
-      recorder.clearAudio()
-      consent.value = false
-      failure.value = '请核对转写文字，确认后再发送分析'
-      return
-    }
-
-    let result: AssistantResult
-    if (type === 'describe' && file) {
-      const output = await auth.withSession(csrf => assistantApi.describe(file, csrf, job.signal))
-      result = { type: 'description', description: output.description }
-    } else {
-      const output = await auth.withSession(csrf => assistantApi.route(text, csrf, job.signal))
-      result = { type: 'route', draft: output }
-    }
+    const result = await auth.withSession(csrf => assistantApi.transcribe(clip, csrf, job.signal))
     if (active.value !== job) return
-    entries.value.push({
-      id: crypto.randomUUID(),
-      input: result.type === 'description' ? '生成拾获描述' : text,
-      source,
-      target: result.type === 'description' && target?.kind === 'item'
-        || result.type === 'route' && target?.kind === 'report' ? target.path : null,
-      result,
-      fields: {
-        areaId: null,
-        start: result.type === 'route' && result.draft.window ? toCampusInput(result.draft.window.start) : '',
-        end: result.type === 'route' && result.draft.window ? toCampusInput(result.draft.window.end) : '',
-      },
-      applied: false,
-    })
-    resetMaterial()
-    await nextTick()
-    if (history.value) history.value.scrollTop = history.value.scrollHeight
+    draft.value = [draft.value.trim(), result.transcript].filter(Boolean).join('\n')
+    recorder.clearAudio()
+    failure.value = '请核对转写文字，确认后再发送'
+    focusMessage()
   } catch (error) {
     if (active.value === job) failure.value = errorMessage(error)
   } finally {
@@ -204,13 +224,70 @@ async function run(type: 'describe' | 'route' | 'transcribe') {
   }
 }
 
-function send() {
-  if (draft.value.trim() === '/') return
-  if (selectedMode.value === 'auto') {
-    failure.value = '你想从图片生成拾获描述，还是根据行程回忆遗失路线？请选择任务。'
+async function send() {
+  if (!account.value || !canSend.value || draft.value.trim() === '/') return
+  if (assistant.mode === 'describe' && !image.value) {
+    popup.value = 'describe'
+    failure.value = '请先选择一张物品图片'
     return
   }
-  void run(selectedMode.value)
+  if (!consent.value) {
+    failure.value = '请先勾选发送确认'
+    return
+  }
+  const text = draft.value.trim() || '请根据照片生成拾获描述'
+  const file = image.value
+  const target = following.value ? currentForm.value : undefined
+  const message: Message = {
+    id: crypto.randomUUID(), input: text, source: following.value ? pageSource.value : null,
+    imageName: file?.name ?? null,
+  }
+  const job = new AbortController()
+  active.value = job
+  failure.value = ''
+  popup.value = null
+  pending.value = message
+  pendingAnswer.value = ''
+  runningTools.value = false
+  scrollToEnd()
+  const skill = assistant.mode
+  try {
+    const output = await auth.withSession(csrf => assistantApi.chat({
+      history: exchanges.value.slice(-8).map(exchange => ({ user: exchange.input, assistant: exchange.memory })),
+      text, skill, page: message.source,
+    }, file, csrf, job.signal, delta => {
+      if (active.value !== job) return
+      followReply()
+      pendingAnswer.value += delta
+    }, () => {
+      if (active.value !== job) return
+      pendingAnswer.value = ''
+      runningTools.value = true
+    }))
+    if (active.value !== job) return
+    const cards = output.results.map(result => ({
+      id: crypto.randomUUID(), result,
+      target: result.type === 'description' && target?.kind === 'item'
+        || result.type === 'route' && target?.kind === 'report' ? target.path : null,
+      fields: {
+        areaId: null,
+        start: result.type === 'route' && result.draft.window ? toCampusInput(result.draft.window.start) : '',
+        end: result.type === 'route' && result.draft.window ? toCampusInput(result.draft.window.end) : '',
+      },
+      applied: false,
+    })) satisfies Entry[]
+    const memory = [output.answer, ...output.results.map(result => JSON.stringify(result))].join('\n').slice(0, 6000)
+    followReply()
+    exchanges.value.push({ ...message, answer: output.answer, memory, cards })
+    resetMaterial()
+  } catch (error) {
+    if (active.value === job) failure.value = errorMessage(error)
+  } finally {
+    if (active.value === job) {
+      active.value = undefined
+      if (!failure.value || !pendingAnswer.value) pending.value = undefined
+    }
+  }
 }
 
 function canApply(entry: Entry) {
@@ -254,11 +331,8 @@ function routeAreas(entry: Entry) {
 }
 
 function startRecording() {
-  if (assistant.mode !== 'route') {
-    const previous = draft.value
-    assistant.mode = 'route'
-    draft.value = previous
-  }
+  assistant.mode = 'route'
+  popup.value = null
   void recorder.start()
 }
 
@@ -273,155 +347,273 @@ function markerPosition(area: { latitude: number; longitude: number }, areas: Re
   }
 }
 
-function reviseRoute(input: string) {
+function reviseRoute() {
   assistant.mode = 'route'
-  draft.value = input
-  consent.value = false
+  focusMessage()
+}
+
+function submitOnEnter(event: KeyboardEvent) {
+  if (event.isComposing || event.shiftKey) return
+  event.preventDefault()
+  void send()
 }
 </script>
 
 <template>
-  <aside v-if="assistant.open" id="assistant-panel" ref="panel" class="assistant-panel card"
+  <aside v-show="assistant.open" id="assistant-panel" ref="panel" class="assistant-panel"
     :class="{ 'assistant-full': full }" :style="{ '--assistant-viewport': viewportHeight + 'px' }"
-    aria-label="寻物助手" tabindex="-1" @keydown.esc.prevent="close">
+    aria-label="寻物助手" tabindex="-1" @keydown.esc.prevent="escapePanel">
     <header class="assistant-heading">
-      <h2>寻物助手</h2>
-      <button type="button" class="button secondary assistant-expand" @click="full = !full">
-        {{ full ? '缩小' : '展开' }}
+      <div class="assistant-brand"><span class="assistant-logo"><q-icon name="auto_awesome" size="22px" /></span><h2>寻物助手</h2></div>
+      <button type="button" class="assistant-icon-button" aria-label="新对话" title="新对话" :disabled="busy" @click="clearConversation">
+        <q-icon name="add_comment" size="20px" />
       </button>
-      <button type="button" class="button secondary" @click="close">收起</button>
+      <button type="button" class="assistant-icon-button assistant-expand" :aria-label="full ? '缩小' : '展开'" :title="full ? '缩小' : '展开'" @click="full = !full">
+        <q-icon :name="full ? 'close_fullscreen' : 'open_in_full'" size="20px" />
+      </button>
+      <button type="button" class="assistant-icon-button" aria-label="收起" title="收起" @click="close"><q-icon name="expand_more" size="24px" /></button>
     </header>
-    <div class="assistant-source">
-      <span>{{ following ? '当前页面 · ' + pageSource : '已暂停页面跟随' }}</span>
-      <button type="button" class="link-button" :aria-pressed="following" @click="following = !following">
-        {{ following ? '暂停跟随' : '恢复跟随' }}
-      </button>
-    </div>
-
-    <div ref="history" class="assistant-history">
-      <div v-if="!entries.length" class="assistant-suggestions">
-        <button v-for="suggestion in suggestions" :key="suggestion" type="button" class="button secondary"
-          :disabled="busy" @click="draft = suggestion">{{ suggestion }}</button>
+    <div ref="history" class="assistant-history" role="log" aria-label="聊天记录" aria-live="polite">
+      <div v-if="!exchanges.length && !pending" class="assistant-welcome">
+        <span class="welcome-icon"><q-icon name="auto_awesome" size="30px" /></span>
+        <h3>有什么需要我帮忙？</h3>
+        <p>可以发一张照片，或者聊聊你遗失物品前的行程。</p>
+        <div class="assistant-suggestions">
+          <button v-for="skill in skills" :key="skill.id" type="button" class="assistant-suggestion"
+            :disabled="!account || busy" @click="selectSkill(skill.id)">
+            <q-icon :name="skill.icon" size="18px" /><span>{{ skill.label }}</span><q-icon name="arrow_outward" size="15px" />
+          </button>
+        </div>
       </div>
-      <article v-for="entry in entries" :key="entry.id" class="assistant-result">
-        <p class="assistant-user">{{ entry.input }}</p>
-        <p v-if="entry.source" class="muted">发送时页面 · {{ entry.source }}</p>
-        <template v-if="entry.result.type === 'description'">
-          <label class="item-field">图片描述草稿
-            <textarea v-model="entry.result.description" rows="4" maxlength="500" />
-          </label>
-        </template>
-        <template v-else>
-          <h3>可能的排查路线</h3>
-          <ol v-if="entry.result.draft.timeline.length">
-            <li v-for="(node, index) in entry.result.draft.timeline" :key="index">
-              <strong>{{ phaseLabel[node.phase] }}{{ node.placeText ? ' · ' + node.placeText : '' }}</strong>
-              <p>依据 · {{ node.evidence }}</p>
-              <time v-if="node.occurredAt" :datetime="node.occurredAt">{{ formatTime(node.occurredAt) }}</time>
-              <p v-if="node.area" class="muted">校园地标 · {{ node.area.label }}</p>
-            </li>
-          </ol>
-          <p v-else>暂未找到可以核对的行程节点。</p>
-          <p v-if="entry.result.draft.question">{{ entry.result.draft.question }}</p>
-          <button type="button" class="link-button" :disabled="busy" @click="reviseRoute(entry.input)">补充这段行程</button>
-          <div v-if="routeAreas(entry).length" class="assistant-map" aria-label="校园候选区域示意图">
-            <span class="muted">↑ 北</span>
-            <button v-for="(area, index) in routeAreas(entry)" :key="area.id" type="button" class="assistant-marker"
-              :style="markerPosition(area, routeAreas(entry))" :aria-label="area.label"
-              :aria-pressed="entry.fields.areaId === area.id" @click="entry.fields.areaId = area.id">{{ index + 1 }}</button>
+      <section v-for="exchange in exchanges" :key="exchange.id" class="chat-exchange">
+        <div class="chat-user-row">
+          <div class="chat-user-bubble">
+            <span v-if="exchange.imageName" class="chat-attachment"><q-icon name="image" size="17px" />{{ exchange.imageName }}</span>
+            <p>{{ exchange.input }}</p>
           </div>
-          <label v-if="routeAreas(entry).length" class="item-field">主排查区域
-            <select v-model="entry.fields.areaId">
-              <option :value="null">暂不选择</option>
-              <option v-for="area in routeAreas(entry)" :key="area.id" :value="area.id">{{ area.label }}</option>
-            </select>
-          </label>
-          <div class="assistant-times">
-            <label class="item-field">可能遗失起点<input v-model="entry.fields.start" type="datetime-local" /></label>
-            <label class="item-field">可能遗失终点<input v-model="entry.fields.end" type="datetime-local" /></label>
+          <span v-if="exchange.source" class="chat-page">{{ exchange.source }}</span>
+        </div>
+        <div class="chat-assistant-row">
+          <span class="chat-avatar"><q-icon name="auto_awesome" size="17px" /></span>
+          <div class="chat-assistant-content">
+            <AssistantMarkdown class="chat-answer" :text="exchange.answer" />
+            <article v-for="entry in exchange.cards" :key="entry.id" class="assistant-result">
+              <h3 class="tool-result-heading"><q-icon :name="entry.result.type === 'description' ? 'photo_camera' : 'route'" size="18px" />{{ entry.result.type === 'description' ? '图片描述草稿' : '遗失路线分析' }}</h3>
+              <textarea v-if="entry.result.type === 'description'" v-model="entry.result.description" aria-label="图片描述草稿" rows="4" maxlength="500" />
+              <template v-else>
+                <ol v-if="entry.result.draft.timeline.length" class="route-timeline">
+                  <li v-for="(node, index) in entry.result.draft.timeline" :key="index">
+                    <strong>{{ phaseLabel[node.phase] }}{{ node.placeText ? ' · ' + node.placeText : '' }}</strong>
+                    <p class="muted">{{ node.evidence }}</p>
+                    <time v-if="node.occurredAt" :datetime="node.occurredAt">{{ formatTime(node.occurredAt) }}</time>
+                    <p v-if="node.area" class="muted">校园地标 · {{ node.area.label }}</p>
+                  </li>
+                </ol>
+                <p v-else class="muted">暂未找到可以核对的行程节点。</p>
+                <p v-if="entry.result.draft.question">{{ entry.result.draft.question }}</p>
+                <button type="button" class="link-button" :disabled="busy" @click="reviseRoute">补充这段行程</button>
+                <div v-if="routeAreas(entry).length" class="assistant-map" aria-label="校园候选区域示意图">
+                  <span class="muted">↑ 北</span>
+                  <button v-for="(area, index) in routeAreas(entry)" :key="area.id" type="button" class="assistant-marker"
+                    :style="markerPosition(area, routeAreas(entry))" :aria-label="area.label"
+                    :aria-pressed="entry.fields.areaId === area.id" @click="entry.fields.areaId = area.id">{{ index + 1 }}</button>
+                </div>
+                <label v-if="routeAreas(entry).length" class="item-field">主排查区域
+                  <select v-model="entry.fields.areaId">
+                    <option :value="null">暂不选择</option>
+                    <option v-for="area in routeAreas(entry)" :key="area.id" :value="area.id">{{ area.label }}</option>
+                  </select>
+                </label>
+                <div class="assistant-times">
+                  <label class="item-field">可能遗失起点<input v-model="entry.fields.start" type="datetime-local" /></label>
+                  <label class="item-field">可能遗失终点<input v-model="entry.fields.end" type="datetime-local" /></label>
+                </div>
+              </template>
+              <button v-if="canApply(entry)" type="button" class="button primary" @click="apply(entry)">确认回填</button>
+              <RouterLink v-else class="button secondary" :to="entry.target ?? (entry.result.type === 'description'
+                ? '/items/new' : '/me/reports/new')">前往对应表单 <q-icon name="arrow_forward" size="16px" /></RouterLink>
+              <p v-if="entry.applied" role="status">已填入表单，请核对后自行提交。</p>
+            </article>
           </div>
-        </template>
-        <button v-if="canApply(entry)" type="button" class="button primary" @click="apply(entry)">确认回填</button>
-        <RouterLink v-else class="button secondary" :to="entry.target ?? (entry.result.type === 'description'
-          ? '/items/new' : '/me/reports/new')">前往对应表单</RouterLink>
-        <p v-if="entry.applied" role="status">已填入表单，请核对后自行提交。</p>
-      </article>
+        </div>
+      </section>
+      <section v-if="pending" class="chat-exchange" :aria-busy="busy">
+        <div class="chat-user-row"><div class="chat-user-bubble">
+          <span v-if="pending.imageName" class="chat-attachment"><q-icon name="image" size="17px" />{{ pending.imageName }}</span>
+          <p>{{ pending.input }}</p>
+        </div></div>
+        <div class="chat-assistant-row"><span class="chat-avatar"><q-icon name="auto_awesome" size="17px" /></span>
+          <div v-if="pendingAnswer" class="chat-assistant-content">
+            <AssistantMarkdown class="chat-answer" :text="pendingAnswer" />
+          </div>
+          <div v-else class="chat-thinking"><span></span><span></span><span></span><span class="thinking-label">{{ runningTools ? '正在处理工具结果' : '正在思考' }}</span></div>
+        </div>
+      </section>
     </div>
 
     <p v-if="!account" class="assistant-login">
       <RouterLink class="button secondary" :to="{ name: 'login', query: { next: route.fullPath } }">登录后使用</RouterLink>
     </p>
     <form v-else class="assistant-composer" @submit.prevent="send">
-      <p v-if="failure || recordingError" role="status" class="notice">{{ failure || recordingError }}</p>
-      <label class="item-field">消息
-        <textarea v-model="draft" rows="2" maxlength="3000" :disabled="busy"
-          placeholder="输入行程或输入 / 选择任务" @focus="full = true" />
-      </label>
-      <div class="assistant-actions" :class="{ 'assistant-skill-open': draft.trim() === '/' }">
-        <label class="item-field">任务
-          <select v-model="assistant.mode" :disabled="busy">
-            <option value="auto">自动</option>
-            <option value="describe">生成拾获描述</option>
-            <option value="route">回忆遗失路线</option>
-          </select>
-        </label>
-        <label v-if="assistant.mode !== 'route'" class="item-field">选择图片
-          <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" :disabled="busy"
-            @change="attach(($event.target as HTMLInputElement).files?.[0])" />
-        </label>
-        <button v-if="formImage && !image && assistant.mode !== 'route'" :disabled="busy" type="button"
-          class="link-button" @click="attach(formImage)">使用发布表单所选图片</button>
-      </div>
-      <div v-if="draft.trim() === '/'" class="assistant-actions" aria-label="可选任务">
-        <button type="button" class="button secondary" @click="assistant.mode = 'describe'">生成拾获描述</button>
-        <button type="button" class="button secondary" @click="assistant.mode = 'route'">回忆遗失路线</button>
-      </div>
-      <p v-if="image">{{ image.name }} <button type="button" class="link-button" :disabled="busy"
-        @click="removeAttachment">移除图片</button></p>
-      <div v-if="assistant.mode !== 'describe'" class="assistant-actions">
-        <button v-if="!recording && !audio" type="button" class="button secondary" :disabled="busy || asking"
-          @click="startRecording">{{ asking ? '等待麦克风权限' : '录音回忆行程' }}</button>
-        <template v-if="recording">
-          <span role="status">录音中 {{ seconds }} / 60 秒</span>
-          <button type="button" class="button secondary" @click="recorder.stop()">停止</button>
-          <button type="button" class="link-button" @click="recorder.cancel()">取消录音</button>
+      <div v-if="popup" class="skill-popup" role="dialog" :aria-label="popup === 'skills' ? '选择技能' : selectedSkill?.label">
+        <div class="skill-popup-heading"><strong>{{ popup === 'skills' ? '可用技能' : selectedSkill?.label }}</strong>
+          <button type="button" class="assistant-icon-button" aria-label="关闭技能弹窗" @click="popup = null"><q-icon name="close" size="18px" /></button>
+        </div>
+        <template v-if="popup === 'skills'">
+          <button v-for="skill in skills" :key="skill.id" type="button" class="skill-option" @click="selectSkill(skill.id)">
+            <span class="skill-option-icon"><q-icon :name="skill.icon" size="22px" /></span>
+            <span><strong>{{ skill.label }}</strong><small>{{ skill.detail }}</small></span><q-icon name="chevron_right" size="20px" />
+          </button>
         </template>
-        <template v-if="audio">
-          <audio :src="audioUrl" controls aria-label="待确认录音" />
-          <button type="button" class="button secondary" :disabled="busy" @click="run('transcribe')">确认转写</button>
-          <button type="button" class="link-button" :disabled="busy" @click="recorder.cancel()">取消或重录</button>
+        <template v-else-if="popup === 'describe'">
+          <p>添加清晰的物品照片，生成公开外观描述。</p>
+          <button type="button" class="skill-option" @click="imageInput?.click()"><span class="skill-option-icon"><q-icon name="add_photo_alternate" size="22px" /></span><span><strong>选择物品照片</strong><small>JPEG、PNG 或 WebP，最大 5 MB</small></span></button>
+          <button v-if="formImage" type="button" class="skill-option" @click="attach(formImage)"><span class="skill-option-icon"><q-icon name="image" size="22px" /></span><span><strong>使用发布表单照片</strong><small>{{ formImage.name }}</small></span></button>
+        </template>
+        <template v-else>
+          <p>说说最后一次见到物品的时间、经过的地方，以及何时发现遗失。</p>
+          <button type="button" class="skill-option" @click="focusMessage"><span class="skill-option-icon"><q-icon name="edit" size="22px" /></span><span><strong>输入行程</strong><small>继续补充之前的线索</small></span></button>
+          <button type="button" class="skill-option" :disabled="recording || asking || !!audio" @click="startRecording"><span class="skill-option-icon"><q-icon name="mic" size="22px" /></span><span><strong>录音回忆行程</strong><small>语音转写后核对文字</small></span></button>
         </template>
       </div>
-      <label class="assistant-consent">
-        <input v-model="consent" type="checkbox" :disabled="busy" />
-        同意把这次选择的图片、行程或确认转写的录音发送给模型
-      </label>
-      <div class="assistant-actions">
-        <button class="button primary" type="submit" :disabled="busy || recording">{{ busy ? '正在处理…' : '发送' }}</button>
-        <button v-if="busy" type="button" class="button secondary" @click="cancel">取消等待</button>
-        <button v-else-if="entries.length" type="button" class="link-button" @click="clearConversation">新对话</button>
+      <div class="chat-input-box">
+        <div class="assistant-source">
+          <q-icon :name="following ? 'web' : 'visibility_off'" size="17px" />
+          <span>{{ following ? '当前页面 · ' + pageSource : '已暂停页面跟随' }}</span>
+          <button type="button" class="assistant-icon-button source-toggle" :aria-label="following ? '暂停页面跟随' : '恢复页面跟随'" :title="following ? '暂停页面跟随' : '恢复页面跟随'" @click="following = !following"><q-icon :name="following ? 'close' : 'refresh'" size="18px" /></button>
+        </div>
+        <div v-if="selectedSkill || image" class="input-attachments">
+          <span v-if="selectedSkill" class="input-chip selected"><q-icon :name="selectedSkill.icon" size="16px" />{{ selectedSkill.label }}<button type="button" aria-label="取消所选技能" :disabled="busy" @click="clearSkill"><q-icon name="close" size="15px" /></button></span>
+          <span v-if="image" class="input-chip"><q-icon name="image" size="16px" /><span class="file-name">{{ image.name }}</span><button type="button" aria-label="移除图片" :disabled="busy" @click="removeAttachment"><q-icon name="close" size="15px" /></button></span>
+        </div>
+        <div v-if="recording || asking || audio" class="recording-panel">
+          <span v-if="asking" role="status">等待麦克风权限…</span>
+          <template v-if="recording"><span role="status" class="recording-status"><span></span>录音中 {{ seconds }} / 60 秒</span><button type="button" class="link-button" @click="recorder.stop()">停止</button></template>
+          <template v-if="audio"><audio :src="audioUrl" controls aria-label="待确认录音"/><button type="button" class="link-button" :disabled="busy" @click="transcribe">确认转写</button></template>
+          <button type="button" class="assistant-icon-button" :disabled="busy" aria-label="取消录音" @click="recorder.cancel()"><q-icon name="close" size="18px" /></button>
+        </div>
+        <textarea ref="messageInput" v-model="draft" rows="1" maxlength="3000" :disabled="busy" aria-label="聊天消息"
+          :placeholder="selectedSkill?.id === 'route' ? '描述或补充你的行程…' : '问我任何寻物相关的问题…'" @keydown.enter="submitOnEnter" />
+        <div class="composer-actions">
+          <button type="button" class="assistant-icon-button" aria-label="选择技能" title="选择技能" :aria-expanded="!!popup" :disabled="busy" @click="popup = popup ? null : 'skills'"><q-icon name="add" size="24px" /></button>
+          <button type="button" class="assistant-icon-button" aria-label="添加图片" title="添加图片" :disabled="busy" @click="selectSkill('describe')"><q-icon name="image" size="22px" /></button>
+          <span class="auto-label">{{ selectedSkill ? '技能' : '自动' }}</span>
+          <button type="button" class="assistant-icon-button voice-button" aria-label="语音输入" title="语音输入" :disabled="busy || recording || asking || !!audio" @click="startRecording"><q-icon name="mic_none" size="22px" /></button>
+          <button v-if="busy" type="button" class="send-button" aria-label="停止处理" title="停止处理" @click="stopReply"><q-icon name="stop" size="21px" /></button>
+          <button v-else type="submit" class="send-button" :disabled="!canSend" aria-label="发送" title="发送"><q-icon name="arrow_upward" size="22px" /></button>
+        </div>
       </div>
+      <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="attach(($event.target as HTMLInputElement).files?.[0])" />
+      <label class="assistant-consent"><input v-model="consent" type="checkbox" :disabled="busy" />同意本次对话中将发送的材料与近期对话提供给模型</label>
+      <p v-if="failure || recordingError" role="status" class="assistant-notice">{{ failure || recordingError }}</p>
     </form>
   </aside>
 </template>
 
 <style scoped>
-.assistant-panel { display: flex; flex-direction: column; gap: 9px; overflow-y: auto; min-width: 0; padding: 12px; }
-.assistant-heading, .assistant-source, .assistant-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.assistant-heading h2 { margin-right: auto; }
-.assistant-source { justify-content: space-between; color: var(--muted); overflow-wrap: anywhere; }
-.assistant-history { flex: 1 1 auto; overflow-y: auto; min-height: 80px; }
-.assistant-suggestions, .assistant-result, .assistant-composer { display: grid; gap: 8px; }
-.assistant-result { margin-bottom: 10px; padding: 10px; border-radius: 10px; background: var(--canvas); overflow-wrap: anywhere; }
-.assistant-result h3, .assistant-result ol { margin: 0; }
-.assistant-result ol { padding-left: 20px; }
-.assistant-user { white-space: pre-wrap; padding: 8px; background: var(--accent); color: var(--on-accent); border-radius: var(--radius-small); }
-.assistant-composer { overflow-y: auto; max-height: 60%; }
-.assistant-composer textarea, .assistant-composer input, .assistant-composer audio { max-width: 100%; }
-.assistant-composer input[type=file] { width: min(100%, 230px); }
-.assistant-consent { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.assistant-consent input { width: 20px; height: 20px; flex-shrink: 0; }
+.assistant-panel {
+  --primary: var(--assistant-primary);
+  --accent: var(--assistant-accent);
+  --on-accent: var(--assistant-on-accent);
+  --open-ink: var(--assistant-on-accent);
+  --ink: #302640;
+  --muted: #615571;
+  --border: #DED0EE;
+  --canvas: #F6F0FB;
+  --surface: #FFFCFF;
+  display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+  border: 1px solid #C7B2E1; border-radius: 22px;
+  color: var(--ink);
+  background: linear-gradient(160deg, var(--canvas) 30%, var(--accent) 100%);
+  box-shadow: 0 10px 32px rgb(73 44 117 / 17%);
+}
+.assistant-heading { display: flex; align-items: center; gap: 3px; padding: 12px 15px 10px; border-bottom: 1px solid var(--border); background: var(--accent); color: var(--on-accent); }
+.assistant-brand { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; }
+.assistant-brand h2 { font-size: 17px; font-weight: 700; white-space: nowrap; }
+.assistant-logo, .welcome-icon, .chat-avatar { display: grid; place-items: center; flex: none; color: var(--primary); background: var(--accent); }
+.assistant-logo { height: 34px; width: 34px; border-radius: 12px; }
+.assistant-icon-button { flex: none; display: grid; place-items: center; height: 36px; width: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); padding: 0; }
+.assistant-icon-button:hover:not(:disabled) { color: var(--primary); background: var(--accent); }
+.assistant-history { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 15px; scrollbar-width: thin; }
+.assistant-welcome { min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 10px; padding: 3px 2px 8px; }
+.welcome-icon { width: 48px; height: 48px; border-radius: 17px; margin-bottom: 2px; }
+.assistant-welcome h3 { margin: 0; color: var(--ink); font-size: 21px; line-height: 1.35; font-weight: 700; }
+.assistant-welcome p { font-size: 13px; color: var(--muted); line-height: 1.65; }
+.assistant-suggestions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 7px; }
+.assistant-suggestion { display: flex; align-items: center; gap: 8px; min-height: 40px; max-width: 100%; padding: 8px 13px; border: 1px solid var(--border); border-radius: 24px; color: var(--ink); background: var(--surface); font-size: 13px; text-align: left; }
+.assistant-suggestion .q-icon:first-child { color: var(--primary); }
+.assistant-suggestion .q-icon:last-child { color: var(--muted); }
+.assistant-suggestion:hover:not(:disabled) { border-color: var(--primary); background: var(--accent); }
+.chat-exchange { display: grid; gap: 15px; margin-bottom: 24px; }
+.chat-user-row { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.chat-user-bubble { display: grid; gap: 7px; max-width: 86%; padding: 10px 13px; background: var(--accent); color: var(--on-accent); border-radius: 17px 17px 4px 17px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.65; }
+.chat-attachment { display: flex; gap: 5px; align-items: center; font-size: 12px; opacity: .8; overflow-wrap: anywhere; }
+.chat-page { font-size: 11px; color: var(--muted); max-width: 85%; overflow-wrap: anywhere; }
+.chat-assistant-row { display: flex; align-items: flex-start; gap: 8px; }
+.chat-avatar { width: 28px; height: 28px; border-radius: 10px; }
+.chat-assistant-content { min-width: 0; flex: 1; display: grid; gap: 9px; }
+.chat-answer { padding: 10px 12px; border-radius: 4px 16px 16px 16px; background: var(--surface); color: var(--ink); font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; overflow-x: auto; }
+.chat-answer :deep(> * + *) { margin-top: 8px; }
+.chat-answer :deep(:is(h1, h2, h3, h4, h5, h6)) { margin-bottom: 4px; font-size: 1em; line-height: 1.5; font-weight: 750; }
+.chat-answer :deep(:is(h1, h2)) { font-size: 1.15em; }
+.chat-answer :deep(:is(ol, ul)) { margin-bottom: 0; padding-inline-start: 20px; }
+.chat-answer :deep(a) { color: var(--primary); text-decoration: underline; }
+.chat-answer :deep(blockquote) { margin: 8px 0 0; padding-inline-start: 10px; border-inline-start: 3px solid var(--border); color: var(--muted); }
+.chat-answer :deep(pre) { overflow-x: auto; padding: 8px; border-radius: 8px; background: var(--canvas); }
+.chat-answer :deep(p code), .chat-answer :deep(li code) { padding: 1px 4px; border-radius: 4px; background: var(--canvas); }
+.chat-answer :deep(table) { border-collapse: collapse; }
+.chat-answer :deep(:is(th, td)) { border: 1px solid var(--border); padding: 4px 8px; }
+.chat-thinking { display: flex; align-items: center; gap: 5px; min-height: 34px; padding: 6px 11px; border-radius: 4px 14px 14px 14px; background: var(--surface); }
+.chat-thinking > span:not(.thinking-label) { width: 5px; height: 5px; border-radius: 50%; background: var(--primary); animation: assistant-pulse 1s ease-in-out infinite alternate; }
+.chat-thinking > span:nth-child(2) { animation-delay: .2s; }
+.chat-thinking > span:nth-child(3) { animation-delay: .4s; }
+.thinking-label { color: var(--muted); font-size: 12px; margin-left: 4px; }
+@keyframes assistant-pulse { from { opacity: .25; transform: translateY(1px); } to { opacity: 1; transform: translateY(-2px); } }
+.assistant-result { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--ink); overflow-wrap: anywhere; font-size: 13px; }
+.tool-result-heading { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; line-height: 1.4; font-weight: 700; color: var(--primary); }
+.assistant-result textarea { box-sizing: border-box; width: 100%; min-width: 0; resize: vertical; border: 1px solid var(--border); border-radius: 9px; padding: 9px; font: inherit; color: var(--ink); background: var(--canvas); }
+.assistant-result .button { min-height: 36px; padding: 7px 10px; font-size: 13px; justify-self: start; }
+.route-timeline { margin: 0; padding-left: 18px; display: grid; gap: 9px; }
+.route-timeline li::marker { color: var(--primary); }
+.assistant-composer { position: relative; flex: none; display: grid; gap: 7px; padding: 0 12px 10px; min-width: 0; }
+.chat-input-box { min-width: 0; display: grid; gap: 4px; padding: 6px 10px 7px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 4px 14px rgb(73 44 117 / 7%); }
+.chat-input-box:focus-within { border-color: var(--primary); }
+.assistant-source { min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); padding: 0 2px 2px; }
+.assistant-source > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.source-toggle { width: 28px; height: 28px; }
+.chat-input-box textarea { box-sizing: border-box; width: 100%; min-height: 39px; max-height: 102px; field-sizing: content; overflow-y: auto; border: none; outline: none; resize: none; padding: 7px 5px; font-family: inherit; font-size: 14px; line-height: 1.5; color: var(--ink); background: transparent; }
+.chat-input-box textarea:focus-visible { outline: 0; }
+.chat-input-box textarea::placeholder { color: var(--muted); opacity: .85; }
+.composer-actions { display: flex; align-items: center; gap: 3px; }
+.auto-label { flex: 1; text-align: right; font-size: 12px; color: var(--muted); padding-right: 4px; }
+.send-button { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; padding: 0; border: 0; background: var(--primary); color: #fff; }
+.send-button:disabled { background: var(--border); color: var(--muted); opacity: .85; }
+.input-attachments { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 2px; }
+.input-chip { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; background: var(--canvas); color: var(--muted); padding: 4px 6px; border-radius: 8px; font-size: 11px; }
+.input-chip.selected { color: var(--primary); background: var(--accent); }
+.input-chip button { border: 0; background: transparent; color: inherit; padding: 2px; display: grid; place-items: center; }
+.file-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.recording-panel { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 5px; border-radius: 10px; background: var(--canvas); font-size: 12px; }
+.recording-panel audio { width: 100%; min-width: 0; height: 34px; }
+.recording-status { display: flex; gap: 5px; align-items: center; color: var(--ink); }
+.recording-status span { width: 7px; height: 7px; border-radius: 50%; background: #d83c3c; }
+.assistant-consent { display: flex; align-items: center; gap: 5px; min-height: 25px; font-size: 11px; color: var(--muted); cursor: pointer; }
+.assistant-consent input { width: 14px; height: 14px; accent-color: var(--primary); flex: none; }
+.assistant-notice { padding: 6px 9px; border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 12px; line-height: 1.5; }
+.assistant-login { flex: none; padding: 8px 14px 16px; }
+.assistant-login .button { width: 100%; }
+.skill-popup { position: absolute; bottom: calc(100% + 3px); left: 12px; right: 12px; z-index: 2; display: grid; gap: 5px; max-height: min(275px, 45dvh); overflow: auto; border: 1px solid var(--border); border-radius: 16px; padding: 9px; background: var(--surface); box-shadow: 0 8px 26px rgb(73 44 117 / 17%); }
+.skill-popup-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 5px; font-size: 13px; }
+.skill-popup-heading .assistant-icon-button { width: 28px; height: 28px; }
+.skill-popup > p { padding: 0 5px 4px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.skill-option { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; border: 0; border-radius: 10px; padding: 9px 7px; background: transparent; color: var(--ink); text-align: left; }
+.skill-option:hover { background: var(--canvas); }
+.skill-option-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--accent); color: var(--primary); }
+.skill-option > span:nth-child(2) { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.skill-option strong { font-size: 13px; font-weight: 650; }
+.skill-option small { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 .assistant-times { display: grid; gap: 8px; }
+.assistant-times input, .assistant-result select { min-width: 0; width: 100%; }
 .assistant-map {
   min-height: 126px;
   position: relative;
@@ -442,7 +634,7 @@ function reviseRoute(input: string) {
 }
 .assistant-marker[aria-pressed=true] { color: white; background: var(--primary); }
 @media (min-width: 1150px) {
-  .assistant-panel { position: sticky; top: 73px; height: min(780px, calc(100dvh - 150px)); margin: 14px 14px 0 0; width: 380px; }
+  .assistant-panel { position: sticky; top: 73px; height: min(820px, calc(100dvh - 150px)); margin: 14px 14px 0 0; width: 418px; }
   .assistant-expand { display: none; }
 }
 @media (max-width: 1149px) {
@@ -450,14 +642,13 @@ function reviseRoute(input: string) {
     position: fixed;
     inset: auto 0 max(66px, calc(66px + env(safe-area-inset-bottom))) 0;
     z-index: 4;
-    height: min(67dvh, calc(var(--assistant-viewport) - 72px));
-    border-radius: 16px 16px 0 0;
+    height: min(72dvh, calc(var(--assistant-viewport) - 72px));
+    border-radius: 22px 22px 0 0;
   }
   .assistant-panel.assistant-full {
-    top: 0;
-    bottom: auto;
+    top: auto;
     border-radius: 0;
-    height: min(100dvh, var(--assistant-viewport));
+    height: min(calc(100dvh - 66px - env(safe-area-inset-bottom)), calc(var(--assistant-viewport) - 66px - env(safe-area-inset-bottom)));
   }
 }
 </style>

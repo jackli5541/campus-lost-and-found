@@ -5,6 +5,8 @@ server:
     session:
       tracking-modes: cookie
 spring:
+  config:
+    import: "optional:file:./.local/assistant-provider.env[.properties],optional:file:../.local/assistant-provider.env[.properties]"
   datasource:
     url: ${JDBC_URL:jdbc:postgresql://127.0.0.1:5432/campus_lost_found}
     username: ${DB_USER:campus}
@@ -38,4 +40,5 @@ app:
     api-key: ${ASSISTANT_API_KEY:}
     vision-model: ${ASSISTANT_VISION_MODEL:}
     route-model: ${ASSISTANT_ROUTE_MODEL:}
+    chat-model: ${ASSISTANT_CHAT_MODEL:${ASSISTANT_ROUTE_MODEL:}}
     speech-model: ${ASSISTANT_SPEECH_MODEL:}

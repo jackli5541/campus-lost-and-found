@@ -56,9 +56,9 @@ watch(
   <nav class="bottom-nav" aria-label="主导航">
     <div class="bottom-nav-inner">
       <q-tabs align="justify" active-color="accent-ink" indicator-color="transparent" no-caps>
-        <q-route-tab to="/items" :class="{ 'map-tab-active': route.name === 'map' }" icon="inventory_2" label="招领" />
-        <q-route-tab exact to="/me/comments" icon="chat_bubble_outline" label="我的评论" />
-        <q-route-tab to="/me" icon="person_outline" label="我的" />
+        <q-route-tab to="/items" :class="{ 'map-tab-active': route.name === 'map' }" icon="inventory_2" label="招领" @click="assistant.open = false" />
+        <q-route-tab exact to="/me/comments" icon="chat_bubble_outline" label="我的评论" @click="assistant.open = false" />
+        <q-route-tab to="/me" icon="person_outline" label="我的" @click="assistant.open = false" />
       </q-tabs>
       <q-btn flat stack no-caps icon="auto_awesome" label="寻物助手" class="assistant-nav"
         :class="{ 'assistant-nav--open': assistant.open }" aria-controls="assistant-panel"

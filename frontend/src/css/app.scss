@@ -16,6 +16,9 @@
   --open-ink: #{theme.$info};
   --claimed-container: #{theme.$claimed-container};
   --claimed-ink: #{theme.$positive};
+  --assistant-primary: #6946A1;
+  --assistant-accent: #EDE1FA;
+  --assistant-on-accent: #492C75;
   --radius-small: 8px;
   --radius-control: #{theme.$button-border-radius};
   --radius-card: 20px;
@@ -93,8 +96,8 @@ h1 { font-size: clamp(27px, 5vw, 36px); letter-spacing: 0; }
 }
 .bottom-nav-inner > .q-tabs { grid-column: span 3; min-width: 0; }
 .bottom-nav .assistant-nav { min-height: 51px; padding: 0; color: var(--muted); font-size: 12px; font-weight: 500; }
-.bottom-nav .assistant-nav .q-icon { font-size: 24px; }
-.bottom-nav .assistant-nav--open { color: var(--on-accent); background: var(--accent); }
+.bottom-nav .assistant-nav .q-icon { font-size: 24px; color: var(--assistant-primary); }
+.bottom-nav .assistant-nav--open { color: var(--assistant-on-accent); background: var(--assistant-accent); }
 .bottom-nav a.q-tab { max-width: none; min-height: 51px; padding-inline: 8px; }
 .bottom-nav .q-tab__label { font-size: 12px; }
 .bottom-nav .q-tab--active, .bottom-nav .map-tab-active { color: var(--on-accent); background: var(--accent); }
