@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from 'vue'
+import CampusPointPicker from '../item-browse/CampusPointPicker.vue'
 import { RouterLink } from 'vue-router'
 import { errorMessage } from '../../services/api'
 import { itemApi, type Category, type Area, type ItemCard } from '../../services/items'
@@ -28,6 +29,8 @@ const date = (field: string) => {
 }
 const categoryId = ref<number | null>(id('categoryId'))
 const areaId = ref<number | null>(id('areaId'))
+const latitude = ref<number | null>(null)
+const longitude = ref<number | null>(null)
 const name = ref(text('name'))
 const description = ref(text('description'))
 const pickupPlace = ref(text('pickupPlace'))
@@ -81,7 +84,7 @@ async function confirmClaim() {
 async function confirm() {
   if (!isWrite.value || saving.value || saved.value || !auth.profile) return
   error.value = ''
-  if (categoryId.value === null || areaId.value === null) { error.value = '请选择物品分类和校园区域'; return }
+  if (categoryId.value === null || areaId.value === null || latitude.value == null || longitude.value == null) { error.value = '请选择物品分类并在地图上标记位置'; return }
   const publicTags = tags.value.split(/[，,、\n]/).map(v => v.trim()).filter(Boolean)
   if (isReport.value && !publicTags.length) { error.value = '请填写至少一个公开特征'; return }
   if (!isReport.value && (!photo.value || !name.value.trim() || !description.value.trim() || !pickupPlace.value.trim() || !contactLabel.value.trim())) {
@@ -105,13 +108,13 @@ async function confirm() {
         }
       }
       if (isReport.value) return matchingApi.create({
-        categoryId: categoryId.value!, areaId: areaId.value!, publicTags,
+        categoryId: categoryId.value!, areaId: areaId.value!, latitude: latitude.value, longitude: longitude.value, publicTags,
         lostStartAt: first, lostEndAt: last, privateProof: privateProof.value.trim() || null, photoMediaId: assetId,
       }, props.requestKey, csrf)
       return itemApi.publish({
         name: name.value.trim(), description: description.value.trim(), pickupPlace: pickupPlace.value.trim(),
         contactLabel: contactLabel.value.trim(), coverMediaId: assetId!, categoryId: categoryId.value,
-        areaId: areaId.value, publicTags, foundStartAt: first, foundEndAt: last,
+        areaId: areaId.value, latitude: latitude.value, longitude: longitude.value, publicTags, foundStartAt: first, foundEndAt: last,
       }, props.requestKey, csrf)
     })
     saved.value = receipt.id
@@ -193,7 +196,7 @@ async function confirm() {
           <label>联系说明<input v-model="contactLabel" maxlength="40" required /></label>
         </template>
         <label>物品分类<select v-model="categoryId" required><option :value="null">请选择</option><option v-for="c in categories" :key="c.id" :value="c.id">{{ c.label }}</option></select></label>
-        <label>校园区域<select v-model="areaId" required><option :value="null">请选择</option><option v-for="a in areas" :key="a.id" :value="a.id">{{ a.label }}</option></select></label>
+        <CampusPointPicker v-if="!loading" :label="isReport ? '遗失位置' : '拾获位置'" :areas="areas" :latitude="latitude" :longitude="longitude" :suggested-area-id="areaId" :disabled="saving || loading" @choose="point => { latitude = point.latitude; longitude = point.longitude; areaId = point.areaId }" />
         <label>公开特征（逗号分隔）<input v-model="tags" :required="isReport" /></label>
         <label>{{ isReport ? '遗失' : '拾获' }}时间开始（可选）<input v-model="start" type="datetime-local" /></label>
         <label>结束时间（可选）<input v-model="end" type="datetime-local" /></label>
@@ -221,13 +224,18 @@ async function confirm() {
 <style scoped>
 .business-card { display: grid; gap: 10px; min-width: 0; }
 h3, h4, p { margin: 0; }
+h3, h4 { font-weight: 650; line-height: 1.4; }
 h3 { font-size: 15px; }
+h4 { font-size: 14px; color: var(--primary); }
 .business-item { display: flex; gap: 10px; padding: 8px; border: 1px solid var(--border, #ddd); border-radius: 8px; color: inherit; text-decoration: none; }
+.business-item:hover { border-color: var(--primary); background: var(--surface); }
 .business-item img { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; }
 .business-item div { min-width: 0; overflow-wrap: anywhere; }
 .business-item p { font-size: 12px; }
 .business-fields { display: grid; gap: 8px; padding: 0; border: 0; min-width: 0; }
 .business-fields label { display: grid; gap: 4px; font-size: 13px; }
 .business-fields input, .business-fields select, .business-fields textarea { width: 100%; box-sizing: border-box; min-width: 0; border: 1px solid var(--border, #ccc); border-radius: 6px; padding: 7px; background: transparent; color: inherit; }
-.business-error { color: #c62828; }
+.business-card p[role="status"] { color: var(--claimed-ink); }
+.business-card p[role="status"] a { color: var(--primary); }
+.business-error { color: var(--error); }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CampusPointPicker from '../features/item-browse/CampusPointPicker.vue'
 import PageBack from '../components/PageBack.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -18,7 +19,7 @@ const feed = useItemFeed()
 const editing = !!props.id
 const blank = {
   name: '', description: '', pickupPlace: '', contactLabel: '请站内联系发布者',
-  categoryId: null as number | null, areaId: null as number | null, tags: '', start: '', end: '',
+  categoryId: null as number | null, areaId: null as number | null, latitude: null as number | null, longitude: null as number | null, tags: '', start: '', end: '',
 }
 type Fields = typeof blank
 type Pending = { key: string; input: ItemInput; since: number }
@@ -130,7 +131,7 @@ async function load(restore = true) {
       const values: Fields = {
         name: current.name, description: current.description, pickupPlace: current.pickupPlace,
         contactLabel: current.contactLabel, categoryId: current.category?.id ?? null,
-        areaId: current.area?.id ?? null, tags: current.publicTags.join('、'),
+        areaId: current.area?.id ?? null, latitude: current.latitude ?? null, longitude: current.longitude ?? null, tags: current.publicTags.join('、'),
         start: toCampusTime(current.foundStartAt), end: toCampusTime(current.foundEndAt),
       }
       original.value = values
@@ -189,6 +190,7 @@ function formInput() {
   if (!!start !== !!end || start && end && (start > end || Date.parse(end) > Date.now())) {
     throw new Error('请填写成对的拾获时间，且结束时间不能晚于现在')
   }
+  if (fields.latitude == null || fields.longitude == null) throw new Error('请在地图上标记拾获位置')
   return {
     name: text(fields.name, '名称', 2, 40),
     description: text(fields.description, '描述', 5, 500),
@@ -196,6 +198,7 @@ function formInput() {
     contactLabel: text(fields.contactLabel, '联系说明', 1, 40),
     categoryId: fields.categoryId,
     areaId: fields.areaId,
+    latitude: fields.latitude, longitude: fields.longitude,
     publicTags: tags,
     foundStartAt: start,
     foundEndAt: end,
@@ -339,13 +342,13 @@ async function finish(id: string) {
         </div>
         <q-input v-model="fields.name" outlined label="物品名称" placeholder="如黑色折叠伞" />
         <q-input v-model="fields.description" outlined type="textarea" rows="4" label="物品描述" placeholder="描述外观和公开特征" />
-        <div class="item-form-columns">
+        <div>
           <q-select v-model="fields.categoryId" outlined label="类别" :options="[{ id: null, label: '未选择' }, ...categories]"
             option-value="id" option-label="label" emit-value map-options :disable="busy || !!pending || conflict" />
-          <q-select v-model="fields.areaId" outlined label="校园区域" :options="[{ id: null, label: '未选择' }, ...areas]"
-            option-value="id" option-label="label" emit-value map-options :disable="busy || !!pending || conflict" />
+
         </div>
-        <q-input v-model="fields.pickupPlace" outlined label="领取地点" placeholder="如图书馆服务台" />
+        <CampusPointPicker label="拾获位置" :areas="areas" :latitude="fields.latitude" :longitude="fields.longitude" :disabled="busy || !!pending || conflict" @choose="point => { fields.latitude = point.latitude; fields.longitude = point.longitude; fields.areaId = point.areaId }" />
+        <q-input v-model="fields.pickupPlace" outlined label="领取地点（物品当前保管地点）" placeholder="如图书馆服务台" />
         <q-input v-model="fields.contactLabel" outlined label="联系说明" hint="仅填写公共领取点或站内联系说明。" />
         <q-input v-model="fields.tags" outlined label="公开标签（选填）" placeholder="最多 5 个，用顿号分隔" />
         <div class="item-form-columns item-form-columns--dates">

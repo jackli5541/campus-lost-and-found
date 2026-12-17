@@ -83,7 +83,7 @@ async function submit() {
   <section class="auth-shell">
     <q-card flat class="auth-intro">
       <PageBack fallback="/items" />
-      <q-icon name="local_offer" size="30px" />
+      <img class="auth-school-logo" src="/branding/wzu-logo.png" alt="温州大学 WENZHOU UNIVERSITY" width="150" height="52" />
       <h1>{{ registering ? '创建账号' : '登录校园失物招领' }}</h1>
       <p>{{ registering ? '注册后即可发布拾获物、留言和认领。' : '登录后即可管理发布、查看留言与认领进度。' }}</p>
     </q-card>

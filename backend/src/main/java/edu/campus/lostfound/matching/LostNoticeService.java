@@ -26,11 +26,11 @@ class LostNoticeService {
     record Publisher(UUID id, String nickname) {}
     record PublicNotice(UUID id, String title, String description, Label category, Label area,
                         LocalDate lostFromDate, LocalDate lostToDate, List<String> publicTags,
-                        Publisher publisher, OffsetDateTime publishedAt) {}
+                        Publisher publisher, OffsetDateTime publishedAt, Double latitude, Double longitude) {}
 
     private static final String PUBLIC_SELECT = """
             SELECT n.id, n.title, n.description, n.published_at, r.category_id, c.label AS category_label,
-                r.area_id, a.label AS area_label, r.public_tags,
+                r.area_id, a.label AS area_label, r.public_tags, r.map_latitude, r.map_longitude,
                 (r.lost_start_at AT TIME ZONE 'Asia/Shanghai')::date AS lost_from_date,
                 (r.lost_end_at AT TIME ZONE 'Asia/Shanghai')::date AS lost_to_date,
                 u.id AS publisher_id, u.nickname
@@ -131,6 +131,6 @@ class LostNoticeService {
                 rs.getObject("lost_from_date", LocalDate.class), rs.getObject("lost_to_date", LocalDate.class),
                 LostReportRepository.tags(rs, "public_tags"),
                 new Publisher(rs.getObject("publisher_id", UUID.class), rs.getString("nickname")),
-                rs.getObject("published_at", OffsetDateTime.class));
+                rs.getObject("published_at", OffsetDateTime.class), rs.getObject("map_latitude", Double.class), rs.getObject("map_longitude", Double.class));
     }
 }

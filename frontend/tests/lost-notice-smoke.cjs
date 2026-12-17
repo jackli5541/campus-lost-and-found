@@ -18,7 +18,7 @@ const area = { id: 2, label: '图书馆', latitude: 27.9, longitude: 120.7 }
 const report = { id: 'report-1', version: '1', status: 'OPEN', category, area, lostStartAt: null, lostEndAt: null,
   publicTags: ['黑色', '折叠式'], updatedAt: '2026-12-17T08:30:00+08:00' }
 const notice = { id: 'notice-1', title: '寻找黑色折叠伞', description: '图书馆附近遗失，请提供线索。',
-  category, area, lostFromDate: '2026-12-16', lostToDate: '2026-12-16', publicTags: report.publicTags,
+  category, area, latitude: 27.9243, longitude: 120.7046, lostFromDate: '2026-12-16', lostToDate: '2026-12-16', publicTags: report.publicTags,
   publisher: { id: 'owner', nickname: '失主同学' }, publishedAt: '2026-12-17T08:30:00+08:00' }
 let ownerNotice = null
 const writes = []
@@ -35,6 +35,11 @@ async function mock(page, userId) {
       email: 'test@example.com', avatarUrl: null }, csrfToken: 'fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }
     else if (endpoint === '/api/v1/catalog/categories') data = [category]
     else if (endpoint === '/api/v1/catalog/areas') data = [area]
+    else if (endpoint === '/api/v1/items') data = { items: [
+      { id:'found-1', name:'测试拾获物', description:'拾获说明', status:'OPEN', categoryId:3, latitude:27.926, longitude:120.705, publishedAt:notice.publishedAt },
+      { id:'claimed-1', name:'已认领测试物品', status:'CLAIMED', latitude:27.925, longitude:120.706 },
+      { id:'legacy-1', name:'旧版无坐标物品', status:'OPEN', area },
+    ], nextCursor:null }
     else if (endpoint === '/api/v1/notices') { queries.push(url.searchParams); data = { items: [notice], nextCursor: null } }
     else if (endpoint === '/api/v1/notices/notice-1') data = notice
     else if (endpoint === '/api/v1/me/conversations' && req.method() === 'POST') {
@@ -81,6 +86,16 @@ async function mock(page, userId) {
     assert.deepEqual(contacts, [{ peerUserId: 'owner' }])
     await visitor.getByText('从这条寻物启事进入').waitFor()
 
+    await visitor.goto(base + '/map')
+    await visitor.getByRole('heading', { name: '校园失物招领地图' }).waitFor()
+    await visitor.locator('.q-item').filter({ hasText: '测试拾获物' }).waitFor()
+    await visitor.locator('.q-item').filter({ hasText: notice.title }).waitFor()
+    assert.equal(await visitor.getByText('已认领测试物品').count(), 0)
+    assert.equal(await visitor.getByText('旧版无坐标物品').count(), 0)
+    await visitor.getByRole('button', { name: '遗失', exact: true }).click()
+    assert.equal(await visitor.locator('.q-item').filter({ hasText: '测试拾获物' }).count(), 0)
+    await visitor.locator('.q-item').filter({ hasText: notice.title }).click()
+    await visitor.getByRole('link', { name: '查看详情' }).waitFor()
     const owner = await browser.newPage({ viewport: { width: 390, height: 844 } })
     await mock(owner, 'owner')
     await owner.goto(base + '/me/reports/report-1?notice=1')

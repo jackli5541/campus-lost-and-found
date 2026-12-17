@@ -5,6 +5,7 @@ import ConversationPage from './pages/ConversationPage.vue'
 import ConversationsPage from './pages/ConversationsPage.vue'
 import MyCommentsPage from './pages/MyCommentsPage.vue'
 import ItemFeedPage from './pages/ItemFeedPage.vue'
+import CampusMapPage from './pages/CampusMapPage.vue'
 import ItemDetailPage from './pages/ItemDetailPage.vue'
 import ItemFormPage from './pages/ItemFormPage.vue'
 import MyItemsPage from './pages/MyItemsPage.vue'
@@ -29,13 +30,13 @@ export function makeRouter(pinia: Pinia) {
   const router = createRouter({
     history: createWebHistory(),
     scrollBehavior: to => ({
-      top: to.name === 'items' || to.name === 'map' ? feed.scroll[to.name] : 0,
+      top: to.name === 'items' ? feed.scroll.items : 0,
       behavior: 'instant',
     }),
     routes: [
       { path: '/', redirect: '/items' },
       { path: '/items', name: 'items', component: ItemFeedPage },
-      { path: '/map', name: 'map', component: ItemFeedPage, props: { mapMode: true } },
+      { path: '/map', name: 'map', component: CampusMapPage },
       { path: '/notices', name: 'notices', component: LostNoticeFeedPage },
       { path: '/notices/:id', name: 'notice-detail', component: LostNoticeDetailPage, props: true },
       { path: '/items/:id', name: 'item-detail', component: ItemDetailPage, props: true },

@@ -80,7 +80,7 @@ class ItemQueryService {
                 + "\n站内联系人：" + row.publisher().nickname() + "（" + fields.contactLabel() + "）";
         return new Card(row.id(), fields.name(), fields.description(), summary,
                 MediaService.contentUrl(fields.coverMediaId()), row.publishedAt(), row.publisher(), row.status(),
-                "CLAIMED".equals(row.status()), row.area());
+                "CLAIMED".equals(row.status()), row.area(), fields.latitude(), fields.longitude(), fields.categoryId());
     }
 
     private static Detail detail(ItemRow row) {

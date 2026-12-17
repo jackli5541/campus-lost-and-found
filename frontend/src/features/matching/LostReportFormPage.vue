@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CampusPointPicker from '../item-browse/CampusPointPicker.vue'
 import PageBack from '../../components/PageBack.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -16,7 +17,7 @@ const router = useRouter()
 const route = useRoute()
 const existing = shallowRef<ReportDetail>()
 const categories = ref<Category[]>([])
-const areas = ref<Pick<Area, 'id' | 'label'>[]>([])
+const areas = ref<Area[]>([])
 const loading = ref(true)
 const saving = ref(false)
 const uploading = ref(false)
@@ -71,6 +72,7 @@ onBeforeUnmount(() => {
 const fields = reactive({
   categoryId: null as number | null,
   areaId: null as number | null,
+  latitude: null as number | null, longitude: null as number | null,
   start: '',
   end: '',
   tags: '',
@@ -89,7 +91,7 @@ registerAssistantForm({
     const areaId = suggestion.areaId !== null && areas.value.some(area => area.id === suggestion.areaId)
       ? suggestion.areaId : null
     const patch = {
-      areaId: areaId ?? fields.areaId,
+      areaId: fields.latitude != null ? fields.areaId : (areaId ?? fields.areaId),
       start: suggestion.start || fields.start,
       end: suggestion.end || fields.end,
     }
@@ -122,12 +124,10 @@ async function load() {
       if (!categories.value.some(category => category.id === report.category.id)) {
         categories.value = [...categories.value, report.category]
       }
-      if (!areas.value.some(area => area.id === report.area.id)) {
-        areas.value = [...areas.value, report.area]
-      }
       Object.assign(fields, {
         categoryId: report.category.id,
         areaId: report.area.id,
+        latitude: report.latitude ?? null, longitude: report.longitude ?? null,
         start: toCampusInput(report.lostStartAt),
         end: toCampusInput(report.lostEndAt),
         tags: report.publicTags.join('\n'),
@@ -154,8 +154,8 @@ function validatedInput(): ReportInput | undefined {
   if (fields.categoryId === null) {
     return invalid('category', '请选择物品类别')
   }
-  if (fields.areaId === null) {
-    return invalid('area', '请选择校园区域')
+  if (fields.areaId === null || fields.latitude == null || fields.longitude == null) {
+    return invalid('area', '请在地图上标记遗失位置')
   }
   const start = parseCampusInput(fields.start)
   const end = parseCampusInput(fields.end)
@@ -177,6 +177,7 @@ function validatedInput(): ReportInput | undefined {
   return {
     categoryId: fields.categoryId,
     areaId: fields.areaId,
+    latitude: fields.latitude, longitude: fields.longitude,
     lostStartAt: !fields.start ? null : previous && fields.start === toCampusInput(previous.lostStartAt)
       ? previous.lostStartAt : new Date(start).toISOString(),
     lostEndAt: !fields.end ? null : previous && fields.end === toCampusInput(previous.lostEndAt)
@@ -266,7 +267,7 @@ onMounted(load)
     <PageBack :fallback="returnTo" />
     <h1>{{ id ? '编辑寻物登记' : route.query.notice === '1' ? '发布寻物启事 · 第一步' : '登记寻物' }}</h1>
     <p v-if="route.query.notice === '1'" class="muted">先保存寻物登记，再核对公开启事。未经确认不会自动公开。</p>
-    <p v-else-if="id" class="muted">已发布公开启事时，修改类别、区域、遗失日期和公开特征也会更新启事。</p>
+    <p v-else-if="id" class="muted">已发布公开启事时，修改类别、地图位置、遗失日期和公开特征也会更新启事。</p>
     <p v-if="loading" class="card state-card" role="status">正在加载表单…</p>
     <div v-else-if="loadFailure" class="card state-card">
       <p role="alert">{{ loadFailure }}</p>
@@ -291,7 +292,7 @@ onMounted(load)
             :disable="fieldsLocked" @click="removePhoto" />
           <p v-if="photoError" class="field-error" role="alert">{{ photoError }}</p>
         </div>
-        <div class="report-fields">
+        <div>
           <label class="item-field">
             物品类别
             <select v-model="fields.categoryId" name="category" required v-bind="fieldAccessibility('category')">
@@ -299,14 +300,9 @@ onMounted(load)
               <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.label }}</option>
             </select>
           </label>
-          <label class="item-field">
-            遗失区域
-            <select v-model="fields.areaId" name="area" required v-bind="fieldAccessibility('area')">
-              <option :value="null" disabled>请选择</option>
-              <option v-for="area in areas" :key="area.id" :value="area.id">{{ area.label }}</option>
-            </select>
-          </label>
+
         </div>
+        <CampusPointPicker label="遗失位置" :areas="areas" :latitude="fields.latitude" :longitude="fields.longitude" :disabled="fieldsLocked" @choose="point => { fields.latitude = point.latitude; fields.longitude = point.longitude; fields.areaId = point.areaId }" />
         <div class="report-fields">
           <label class="item-field">
             遗失开始时间（选填）

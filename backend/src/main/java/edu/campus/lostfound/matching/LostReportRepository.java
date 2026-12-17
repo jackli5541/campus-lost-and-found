@@ -20,7 +20,7 @@ import java.util.UUID;
 class LostReportRepository {
     private static final String SUMMARY = """
             r.id, r.version, r.status, r.category_id, r.area_id, r.lost_start_at, r.lost_end_at,
-            r.public_tags, r.updated_at, c.label AS category_label, a.label AS area_label
+            r.public_tags, r.updated_at, r.map_latitude, r.map_longitude, c.label AS category_label, a.label AS area_label
             """;
     private static final String SOURCE = """
             FROM lost_report r JOIN campus_category c ON c.id = r.category_id
@@ -66,8 +66,8 @@ class LostReportRepository {
     Receipt insert(UUID id, UUID owner, ReportFields input, byte[] proof, UUID photoId) {
         return fields("""
                 INSERT INTO lost_report(id, owner_id, category_id, area_id, lost_start_at, lost_end_at,
-                                        public_tags, private_proof_cipher, photo_media_id)
-                VALUES (:id, :owner, :category, :area, :start, :end, :tags, :proof, :photo)
+                                        public_tags, private_proof_cipher, photo_media_id, map_latitude, map_longitude)
+                VALUES (:id, :owner, :category, :area, :start, :end, :tags, :proof, :photo, :latitude, :longitude)
                 RETURNING id, version, status
                 """, id, input, proof, photoId).param("owner", owner).query(Receipt.class).single();
     }
@@ -75,7 +75,7 @@ class LostReportRepository {
     Receipt update(UUID id, ReportFields input, byte[] proof, UUID photoId) {
         return fields("""
                 UPDATE lost_report SET category_id = :category, area_id = :area, lost_start_at = :start,
-                    lost_end_at = :end, public_tags = :tags, private_proof_cipher = :proof, photo_media_id = :photo,
+                    lost_end_at = :end, public_tags = :tags, private_proof_cipher = :proof, photo_media_id = :photo, map_latitude = :latitude, map_longitude = :longitude,
                     version = version + 1, updated_at = clock_timestamp()
                 WHERE id = :id
                 RETURNING id, version, status
@@ -112,7 +112,7 @@ class LostReportRepository {
     private JdbcClient.StatementSpec fields(String sql, UUID id, ReportFields input, byte[] proof, UUID photoId) {
         return jdbc.sql(sql).param("id", id).param("category", input.categoryId()).param("area", input.areaId())
                 .param("start", input.lostStartAt()).param("end", input.lostEndAt())
-                .param("tags", input.publicTags().toArray(String[]::new)).param("proof", proof).param("photo", photoId);
+                .param("tags", input.publicTags().toArray(String[]::new)).param("proof", proof).param("photo", photoId).param("latitude", input.latitude()).param("longitude", input.longitude());
     }
 
     static List<String> tags(ResultSet rs, String field) throws SQLException {
@@ -124,7 +124,7 @@ class LostReportRepository {
                 new Label(rs.getInt("category_id"), rs.getString("category_label")),
                 new Label(rs.getInt("area_id"), rs.getString("area_label")),
                 rs.getObject("lost_start_at", OffsetDateTime.class), rs.getObject("lost_end_at", OffsetDateTime.class),
-                tags(rs, "public_tags"), rs.getObject("updated_at", OffsetDateTime.class));
+                tags(rs, "public_tags"), rs.getObject("updated_at", OffsetDateTime.class), rs.getObject("map_latitude", Double.class), rs.getObject("map_longitude", Double.class));
     }
 
     static ApiFailure notFound() {

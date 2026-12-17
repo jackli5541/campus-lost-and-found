@@ -43,6 +43,13 @@ public class LostNoticeSmoke {
                 VALUES (:id,:owner,:category,:area,'2026-12-16T22:00:00Z','2026-12-17T00:00:00Z',
                         ARRAY['黑色','折叠式'],decode('deadbeef','hex'))
                 """).param("id", id).param("owner", owner).param("category", category).param("area", area).update();
+        var repository = new LostReportRepository(jdbc);
+        var coordinates = new MatchModels.ReportFields(category, area, null, null,
+                java.util.List.of("black"), null, 27.924321, 120.704567);
+        tx.execute(status -> repository.update(report, coordinates, null, null));
+        var saved = repository.owned(owner, report, false).report();
+        check(saved.latitude().equals(27.924321) && saved.longitude().equals(120.704567), "Coordinates not persisted");
+        jdbc.sql("UPDATE lost_report SET lost_start_at='2026-12-16T22:00:00Z', lost_end_at='2026-12-17T00:00:00Z', public_tags=ARRAY['黑色','折叠式'] WHERE id=:id").param("id", report).update();
         check(service.list(null, null, null, null, 20).items().isEmpty(), "Private registrations exposed");
         check(service.manage(owner, report).notice() == null, "Unexpected notice");
         failure(404, () -> service.manage(stranger, report));
@@ -54,6 +61,7 @@ public class LostNoticeSmoke {
         check(published.visible() && published.active(), "Published notice not visible");
         var item = service.detail(published.id());
         check(item.publisher().id().equals(owner) && item.publicTags().contains("黑色"), "Wrong public projection");
+        check(item.latitude().equals(27.924321) && item.longitude().equals(120.704567), "Wrong public map point");
         check(item.lostFromDate().toString().equals("2026-12-17"), "Date not in campus timezone");
         check(service.list("折叠", category, area, null, 20).items().size() == 1, "Search failed");
         check(service.list("不存在", category, area, null, 20).items().isEmpty(), "Search ignored filter");

@@ -23,8 +23,8 @@ watch(
 <template>
   <header class="site-header">
     <q-toolbar class="site-header-inner">
-      <q-btn flat no-caps to="/items" class="q-pa-none" aria-label="校园失物招领首页">
-        <span class="brand"><span class="brand-icon"><q-icon name="local_offer" size="22px" /></span>校园失物招领</span>
+      <q-btn flat no-caps to="/items" class="q-pa-none" aria-label="温州大学校园失物招领首页">
+        <span class="brand"><img class="brand-emblem" src="/branding/wzu-icon.png" alt="" /><span class="brand-text"><span class="brand-school">温州大学</span><span>校园失物招领</span></span></span>
       </q-btn>
       <q-space />
       <div class="header-tools">
@@ -56,14 +56,16 @@ watch(
   <nav class="bottom-nav" aria-label="主导航">
     <div class="bottom-nav-inner">
       <q-tabs align="justify" active-color="accent-ink" indicator-color="transparent" no-caps>
-        <q-route-tab to="/items" :class="{ 'map-tab-active': route.name === 'map' }" icon="inventory_2" label="招领" @click="assistant.open = false" />
+        <q-route-tab to="/items" icon="inventory_2" label="招领" @click="assistant.open = false" />
         <q-route-tab to="/notices" icon="campaign" label="寻物" @click="assistant.open = false" />
-        <q-route-tab exact to="/me/comments" icon="chat_bubble_outline" label="我的评论" @click="assistant.open = false" />
-        <q-route-tab to="/me" icon="person_outline" label="我的" @click="assistant.open = false" />
       </q-tabs>
       <q-btn flat stack no-caps icon="auto_awesome" label="寻物助手" class="assistant-nav"
         :class="{ 'assistant-nav--open': assistant.open }" aria-controls="assistant-panel"
         :aria-expanded="assistant.open" @click="assistant.open = true" />
+      <q-tabs align="justify" active-color="accent-ink" indicator-color="transparent" no-caps>
+        <q-route-tab exact to="/map" icon="map" label="地图" @click="assistant.open = false" />
+        <q-route-tab to="/me" icon="person_outline" label="我的" @click="assistant.open = false" />
+      </q-tabs>
     </div>
   </nav>
 </template>

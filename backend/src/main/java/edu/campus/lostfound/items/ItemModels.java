@@ -13,9 +13,9 @@ final class ItemModels {
     record Publisher(UUID id, String nickname, String avatarUrl) {}
     record ItemInput(String name, String description, String pickupPlace, String contactLabel,
                      UUID coverMediaId, Integer categoryId, Integer areaId, List<String> publicTags,
-                     Instant foundStartAt, Instant foundEndAt) {}
+                     Instant foundStartAt, Instant foundEndAt, Double latitude, Double longitude) {}
     record Card(UUID id, String name, String description, String publicDescription, String coverUrl,
-                Instant publishedAt, Publisher publisher, String status, boolean isClaimed, Area area) {}
+                Instant publishedAt, Publisher publisher, String status, boolean isClaimed, Area area, Double latitude, Double longitude, Integer categoryId) {}
     record Detail(@JsonUnwrapped Card card, String version, String pickupPlace, String contactLabel,
                   Category category, List<String> publicTags, Instant foundStartAt, Instant foundEndAt) {}
     record ManagedCard(@JsonUnwrapped Card card, String version, List<String> actions) {}

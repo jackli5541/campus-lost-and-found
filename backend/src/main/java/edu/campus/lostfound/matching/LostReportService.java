@@ -32,7 +32,7 @@ import java.util.function.Function;
 @Service
 class LostReportService {
     private static final Set<String> EDITABLE_FIELDS = Set.of(
-            "categoryId", "areaId", "lostStartAt", "lostEndAt", "publicTags", "privateProof", "photoMediaId"
+            "categoryId", "areaId", "lostStartAt", "lostEndAt", "publicTags", "privateProof", "photoMediaId", "latitude", "longitude"
     );
 
     private final LostReportRepository reports;
@@ -71,8 +71,9 @@ class LostReportService {
     @Transactional
     Receipt create(UUID actor, String key, ReportInput raw) {
         ReportFields input = validate(raw);
+        edu.campus.lostfound.common.MapCoordinates.require(input.latitude(), input.longitude());
         var digestInput = new ReportFields(input.categoryId(), input.areaId(), input.lostStartAt(), input.lostEndAt(),
-                input.publicTags(), proofCipher.fingerprint(input.privateProof()));
+                input.publicTags(), proofCipher.fingerprint(input.privateProof()), input.latitude(), input.longitude());
         UUID photoId = raw.photoMediaId();
         Object digest = photoId == null ? digestInput : new CreateWithPhoto(digestInput, photoId);
         return idempotency.execute(actor, "REPORT_CREATE", key, digest, Receipt.class, 201,
@@ -94,7 +95,7 @@ class LostReportService {
         boolean changesProof = patch.has("privateProof");
         var original = new ReportInput(report.category().id(), report.area().id(),
                 Objects.toString(report.lostStartAt(), null), Objects.toString(report.lostEndAt(), null),
-                report.publicTags(), null, row.photoId());
+                report.publicTags(), null, row.photoId(), report.latitude(), report.longitude());
         ObjectNode merged = json.valueToTree(original);
         patch.properties().forEach(entry -> {
             String field = entry.getKey();
@@ -155,7 +156,8 @@ class LostReportService {
             throw ApiFailure.validation("请填写至少一个公开特征");
         }
         String proof = input.privateProof() == null || input.privateProof().isBlank() ? null : input.privateProof().strip();
-        return new ReportFields(input.categoryId(), input.areaId(), start, end, tags, proof);
+        edu.campus.lostfound.common.MapCoordinates.validate(input.latitude(), input.longitude());
+        return new ReportFields(input.categoryId(), input.areaId(), start, end, tags, proof, input.latitude(), input.longitude());
     }
 
     private static OffsetDateTime date(String value) {

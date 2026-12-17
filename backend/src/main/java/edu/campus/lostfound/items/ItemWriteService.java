@@ -43,6 +43,7 @@ class ItemWriteService {
     @Transactional
     public Receipt publish(UUID actor, String key, ItemInput raw) {
         ItemInput input = validate(raw);
+        edu.campus.lostfound.common.MapCoordinates.require(input.latitude(), input.longitude());
         return idempotency.execute(actor, "ITEM_PUBLISH", key, input, Receipt.class, 201,
                 receipt -> owned(actor, receipt.id(), false, false), () -> {
                     validateCatalog(input, null);
@@ -176,8 +177,9 @@ class ItemWriteService {
                         || input.foundEndAt().isAfter(Instant.now()))) {
             throw ApiFailure.validation("请填写成对的拾获时间，且结束时间不能晚于现在");
         }
+        edu.campus.lostfound.common.MapCoordinates.validate(input.latitude(), input.longitude());
         return new ItemInput(name, description, place, contact, input.coverMediaId(), input.categoryId(),
-                input.areaId(), PublicText.tags(input.publicTags()), input.foundStartAt(), input.foundEndAt());
+                input.areaId(), PublicText.tags(input.publicTags()), input.foundStartAt(), input.foundEndAt(), input.latitude(), input.longitude());
     }
 
     private static boolean validId(Integer id) {

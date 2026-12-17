@@ -15,6 +15,9 @@ export interface ItemCard {
   status: ItemStatus
   isClaimed: boolean
   area: Area | null
+  latitude?: number | null
+  longitude?: number | null
+  categoryId?: number | null
 }
 export interface ItemDetail extends ItemCard {
   version: string
@@ -35,6 +38,8 @@ export interface ItemInput {
   coverMediaId: string
   categoryId: number | null
   areaId: number | null
+  latitude?: number | null
+  longitude?: number | null
   publicTags: string[]
   foundStartAt: string | null
   foundEndAt: string | null

@@ -20,6 +20,30 @@ const server = http.createServer((req, res) => {
   const browser = await chromium.launch({ headless: true })
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    async function assertCenteredAssistant() {
+      const boxes = await page.locator('.bottom-nav-inner .q-route-tab, .bottom-nav-inner .assistant-nav, .bottom-nav-inner a.q-tab').evaluateAll(elements =>
+        elements.map(element => ({ label: element.innerText.trim().split('\n').at(-1), x: element.getBoundingClientRect().x, width: element.getBoundingClientRect().width })))
+      const assistant = await page.locator('nav .assistant-nav').boundingBox()
+      assert.ok(assistant && Math.abs(assistant.x + assistant.width / 2 - page.viewportSize().width / 2) < 2, 'Assistant must be horizontally centered')
+      const order = boxes.sort((a, b) => a.x - b.x).map(box => box.label)
+      assert.deepEqual(order, ['招领', '寻物', '寻物助手', '地图', '我的'])
+    }
+    async function assertAssistantTheme() {
+      const colors = await page.locator('#assistant-panel').evaluate(panel => {
+        const theme = getComputedStyle(document.documentElement)
+        const assistant = getComputedStyle(panel)
+        return {
+          primary: theme.getPropertyValue('--primary').trim(),
+          assistantPrimary: assistant.getPropertyValue('--primary').trim(),
+          ink: theme.getPropertyValue('--ink').trim(),
+          assistantInk: assistant.getPropertyValue('--ink').trim(),
+          logo: getComputedStyle(panel.querySelector('.assistant-logo')).backgroundImage,
+        }
+      })
+      assert.equal(colors.assistantPrimary, colors.primary, 'Assistant should inherit the system primary color')
+      assert.equal(colors.assistantInk, colors.ink, 'Assistant should inherit system text color')
+      assert.match(colors.logo, /linear-gradient/, 'AI logo should retain its signature gradient')
+    }
     await page.addInitScript(() => {
       const start = document.startViewTransition?.bind(document)
       window.itemTransitions = 0
@@ -28,6 +52,20 @@ const server = http.createServer((req, res) => {
         return start(update)
       }
     })
+    // Stub the SDK script and simulate a deliberate map click without contacting AMap.
+    await page.route('https://webapi.amap.com/maps?**', route => route.fulfill({
+      contentType: 'application/javascript',
+      body: `window.AMap = {
+        Map: class { constructor(container) { this.container = container }
+          on(type, callback) {
+            if (type === 'complete') setTimeout(callback, 0);
+            if (type === 'click') this.container.addEventListener('click', () => callback({ lnglat: { getLat: () => 27.90123, getLng: () => 120.70456 } }));
+          }
+          add() {} destroy() {}
+        },
+        Marker: class { setPosition() {} }
+      }; window.___onAPILoaded();`
+    }))
     const writes = []
     const item = {
       id: '12345678-1234-1234-1234-123456789abc', name: '蓝色笔记本', description: '蓝色封皮',
@@ -71,7 +109,10 @@ const server = http.createServer((req, res) => {
       await route.fulfill({ json: { data } })
     })
     await page.goto('http://127.0.0.1:' + server.address().port + '/items')
+    await assertCenteredAssistant()
     await page.locator('nav .assistant-nav').click()
+    await assertAssistantTheme()
+    if (process.env.ASSISTANT_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.ASSISTANT_SCREENSHOT_DIR, 'assistant-theme-mobile.png') })
     await page.getByRole('textbox', { name: '聊天消息' }).fill('找一下蓝色笔记本并登记寻物')
     await page.getByRole('checkbox', { name: /同意将本次材料/ }).check()
     await page.getByRole('button', { name: '发送', exact: true }).click()
@@ -84,12 +125,18 @@ const server = http.createServer((req, res) => {
     await page.getByLabel('公开特征（逗号分隔）').fill('蓝色，横线')
     await page.getByLabel('私密核验线索（可选，仅本次提交）').fill('首页有我自己写下的特殊标记')
     await confirmation.click()
+    assert.equal(writes.length, 0, 'No map point must block submission')
+    await panel.getByLabel('遗失位置地图').click()
+    await panel.getByText(/已标记位置/).waitFor()
+    await confirmation.click()
     await page.getByText('寻物登记成功').waitFor()
     assert.equal(writes.length, 1)
     assert.ok(writes[0].key, 'Idempotency key missing')
     assert.deepEqual(writes[0].body.publicTags, ['蓝色', '横线'])
     assert.equal(writes[0].body.categoryId, 4)
     assert.equal(writes[0].body.areaId, 2)
+    assert.equal(writes[0].body.latitude, 27.90123)
+    assert.equal(writes[0].body.longitude, 120.70456)
     assert.equal(writes[0].body.privateProof, '首页有我自己写下的特殊标记')
     assert.equal(await confirmation.count(), 0)
     const feedCard = page.locator('.tag-wall-item')
@@ -105,6 +152,9 @@ const server = http.createServer((req, res) => {
     await panel.locator('.assistant-source').getByText(item.name, { exact: false }).waitFor()
 
     await page.setViewportSize({ width: 1440, height: 900 })
+    await assertCenteredAssistant()
+    await assertAssistantTheme()
+    if (process.env.ASSISTANT_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.ASSISTANT_SCREENSHOT_DIR, 'assistant-theme-desktop.png') })
     await page.getByRole('button', { name: '返回', exact: true }).click()
     await feedCard.waitFor()
     await resultCard.click()

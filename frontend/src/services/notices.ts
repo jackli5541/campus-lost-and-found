@@ -7,6 +7,8 @@ export interface PublicNotice {
   description: string
   category: Category
   area: Category
+  latitude?: number | null
+  longitude?: number | null
   lostFromDate: string | null
   lostToDate: string | null
   publicTags: string[]

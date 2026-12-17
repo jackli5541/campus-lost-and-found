@@ -17,6 +17,8 @@ export interface LostReport {
   status: ReportStatus
   category: Label
   area: Label
+  latitude?: number | null
+  longitude?: number | null
   lostStartAt: string | null
   lostEndAt: string | null
   publicTags: string[]
@@ -32,6 +34,8 @@ export interface ReportDetail {
 export interface ReportInput {
   categoryId: number
   areaId: number
+  latitude?: number | null
+  longitude?: number | null
   lostStartAt: string | null
   lostEndAt: string | null
   publicTags: string[]

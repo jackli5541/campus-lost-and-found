@@ -11,12 +11,12 @@ final class MatchModels {
     record Page<T>(List<T> items, String nextCursor) {}
     record Label(int id, String label) {}
     record ReportInput(Integer categoryId, Integer areaId, String lostStartAt, String lostEndAt,
-                       List<String> publicTags, String privateProof, UUID photoMediaId) {}
+                       List<String> publicTags, String privateProof, UUID photoMediaId, Double latitude, Double longitude) {}
     record ReportFields(int categoryId, int areaId, OffsetDateTime lostStartAt, OffsetDateTime lostEndAt,
-                        List<String> publicTags, String privateProof) {}
+                        List<String> publicTags, String privateProof, Double latitude, Double longitude) {}
     record Report(UUID id, String version, String status, Label category, Label area,
                   OffsetDateTime lostStartAt, OffsetDateTime lostEndAt, List<String> publicTags,
-                  OffsetDateTime updatedAt) {}
+                  OffsetDateTime updatedAt, Double latitude, Double longitude) {}
     record Detail(Report report, String privateProof, String photoUrl) {}
     record Receipt(UUID id, String version, String status) {}
     record CloseInput(String expectedVersion) {}

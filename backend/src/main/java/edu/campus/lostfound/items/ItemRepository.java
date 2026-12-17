@@ -67,9 +67,9 @@ class ItemRepository {
     UUID create(UUID owner, ItemInput input) {
         return fields("""
                 INSERT INTO found_item(publisher_id, category_id, area_id, name, description, pickup_place, contact_label,
-                                       cover_media_id, public_tags, found_start_at, found_end_at)
+                                       cover_media_id, public_tags, found_start_at, found_end_at, map_latitude, map_longitude)
                 VALUES (:owner, :category, :area, :name, :description, :pickup, :contact, :cover,
-                        ARRAY(SELECT jsonb_array_elements_text(CAST(:tags AS jsonb))), :start, :end)
+                        ARRAY(SELECT jsonb_array_elements_text(CAST(:tags AS jsonb))), :start, :end, :latitude, :longitude)
                 RETURNING id
                 """, input).param("owner", owner).query(UUID.class).single();
     }
@@ -79,7 +79,7 @@ class ItemRepository {
                 UPDATE found_item SET category_id = :category, area_id = :area, name = :name,
                     description = :description, pickup_place = :pickup, contact_label = :contact, cover_media_id = :cover,
                     public_tags = ARRAY(SELECT jsonb_array_elements_text(CAST(:tags AS jsonb))),
-                    found_start_at = :start, found_end_at = :end, version = version + 1, updated_at = clock_timestamp()
+                    found_start_at = :start, found_end_at = :end, map_latitude = :latitude, map_longitude = :longitude, version = version + 1, updated_at = clock_timestamp()
                 WHERE id = :id
                 """, input).param("id", id).update();
     }
@@ -116,7 +116,7 @@ class ItemRepository {
                 .param("name", input.name()).param("description", input.description()).param("pickup", input.pickupPlace())
                 .param("contact", input.contactLabel()).param("cover", input.coverMediaId())
                 .param("tags", tagsJson(input.publicTags())).param("start", utc(input.foundStartAt()))
-                .param("end", utc(input.foundEndAt()));
+                .param("end", utc(input.foundEndAt())).param("latitude", input.latitude()).param("longitude", input.longitude());
     }
 
     private String tagsJson(List<String> tags) {
@@ -145,7 +145,7 @@ class ItemRepository {
         }
         var fields = new ItemInput(rs.getString("name"), rs.getString("description"), rs.getString("pickup_place"),
                 rs.getString("contact_label"), rs.getObject("cover_media_id", UUID.class), categoryId, areaId, tags,
-                instant(rs, "found_start_at"), instant(rs, "found_end_at"));
+                instant(rs, "found_start_at"), instant(rs, "found_end_at"), rs.getObject("map_latitude", Double.class), rs.getObject("map_longitude", Double.class));
         return new ItemRow(rs.getObject("id", UUID.class), publisher, fields, category, area, rs.getString("status"),
                 rs.getLong("version"), instant(rs, "published_at"), rs.getObject("removed_at") != null);
     }
