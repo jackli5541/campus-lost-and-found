@@ -45,6 +45,9 @@ async function main() {
         const data = value => route.fulfill({ json: { data: value } })
         if (endpoint === '/me') return route.fulfill({ status: 401, json: { error: { code: 'AUTH_REQUIRED', message: '请先登录' } } })
         if (endpoint === '/catalog/areas') return data([area])
+        if (endpoint === '/items/fixture-0') return data({ ...items[0], description: items[0].publicDescription,
+          publicTags: [], pickupPlace: '图书馆服务台', contactLabel: '站内联系' })
+        if (endpoint === '/items/fixture-0/comments') return data({ items: [], nextCursor: null })
         if (endpoint === '/items') {
           const q = url.searchParams.get('q')
           const status = url.searchParams.get('status')
@@ -82,6 +85,12 @@ async function main() {
       assert.match(properties.icon, /Material Symbols Outlined/)
       assert.equal(properties.overflow, false)
       assert.equal(properties.columns, name === 'mobile' ? 2 : 3)
+      const firstTag = page.locator('.tag-wall-item').first()
+      assert.equal(await firstTag.locator('.card-description').innerText(), items[0].publicDescription)
+      assert.equal(await firstTag.locator('.card-publisher').innerText(), items[0].publisher.nickname)
+      assert.equal(await firstTag.locator('time').getAttribute('datetime'), items[0].publishedAt)
+      assert.notEqual(await firstTag.locator('.item-status').evaluate(el => getComputedStyle(el).color),
+        await page.locator('.tag-wall-item--claimed .item-status').first().evaluate(el => getComputedStyle(el).color))
       for (const target of ['/items/new', '/me/conversations', '/login', '/me', '/map', '/me/reports/new', '/notices']) {
         assert.ok(await page.locator(`a[href="${target}"]`).count(), `Missing route entry: ${target}`)
       }
@@ -93,6 +102,22 @@ async function main() {
           .every(card => card.querySelector('.q-img__image--loaded') && !card.querySelector('.photo-placeholder')), properties.columns)
         await page.screenshot({ path: path.join(process.env.IOS_SCREENSHOTS, `items-${name}.png`) })
       }
+      const tagBox = await firstTag.boundingBox()
+      await page.mouse.move(tagBox.x + tagBox.width / 2, tagBox.y + tagBox.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(tagBox.x + tagBox.width / 2 + 30, tagBox.y + tagBox.height / 2, { steps: 8 })
+      await page.waitForFunction(() => document.querySelector('.tag-wall-swing').style.transform.startsWith('rotate('))
+      await page.mouse.up()
+      assert.equal(new URL(page.url()).pathname, '/items', 'dragging a tag must not open its detail page')
+      await page.waitForFunction(() => document.querySelector('.tag-wall-swing').style.transform === '')
+      await firstTag.click()
+      await page.locator('.detail-facts-surface').waitFor()
+      assert.equal(new URL(page.url()).pathname, '/items/fixture-0')
+      await page.goBack()
+      await firstTag.waitFor()
+      await page.waitForFunction(() => !document.documentElement.classList.contains('item-view-transition'))
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+      await page.waitForFunction(() => window.scrollY === 0)
       const tag = await page.locator('.tag-wall-item').first().elementHandle()
       const headerBefore = await page.locator('.site-header').boundingBox()
       const navBefore = await page.locator('.bottom-nav').boundingBox()
@@ -119,11 +144,21 @@ async function main() {
       assert.equal(await page.locator('.featured-item').count(), 1)
       assert.equal(await page.locator('.recent-item').count(), 7)
       assert.equal(await page.locator('.item-row .q-img').count(), 8)
+      for (const [index, item] of items.entries()) {
+        const row = page.locator('.item-row').nth(index)
+        assert.equal(await row.locator('.card-description').innerText(), item.publicDescription)
+        assert.equal(await row.locator('.card-publisher').innerText(), item.publisher.nickname)
+        assert.equal(await row.locator('time').getAttribute('datetime'), item.publishedAt)
+        assert.equal(await row.evaluate(el => el.classList.contains('item-row--claimed')), item.isClaimed)
+      }
+      assert.notEqual(await page.locator('.item-row .list-item-status').first().evaluate(el => getComputedStyle(el).color),
+        await page.locator('.item-row--claimed .list-item-status').first().evaluate(el => getComputedStyle(el).color))
       if (process.env.IOS_SCREENSHOTS) {
         await page.waitForFunction(() => document.querySelector('.featured-photo .q-img__image--loaded'))
         await page.screenshot({ path: path.join(process.env.IOS_SCREENSHOTS, `items-list-${name}.png`) })
       }
       await page.getByRole('button', { name: '详情：黑色折叠伞' }).click()
+      await page.locator('.item-preview-meta').getByText(items[0].publisher.nickname, { exact: true }).waitFor()
       await page.getByRole('button', { name: '关闭详情' }).click()
       const featured = await page.locator('.featured-item').elementHandle()
       await page.getByRole('button', { name: '已认领', exact: true }).click()

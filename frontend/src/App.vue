@@ -33,6 +33,9 @@ watch(
         <q-btn v-if="auth.status === 'guest' && !route.meta.guests" flat round icon="login" to="/login"
           class="glass-surface glass-surface--raised"
           aria-label="登录"><q-tooltip>登录</q-tooltip></q-btn>
+        <q-btn v-if="route.name === 'items' && auth.status === 'user'" flat round icon="chat_bubble_outline"
+          class="glass-surface glass-surface--raised"
+          :to="{ name: 'my-comments' }" aria-label="我的评论"><q-tooltip>我的评论</q-tooltip></q-btn>
         <q-btn v-if="route.name === 'items' || route.name === 'map'" flat round icon="forum"
           class="glass-surface glass-surface--raised"
           :to="{ name: 'conversations' }" aria-label="我的留言"><q-tooltip>我的留言</q-tooltip></q-btn>

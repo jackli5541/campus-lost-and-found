@@ -22,6 +22,7 @@ defineEmits<{ 'open-full': [id: string] }>()
         <div class="item-preview-meta">
           <ItemStatus :status="item.status" />
           <span><q-icon name="place" class="ios-small-icon" aria-hidden="true" /> {{ item.area?.label ?? '区域未标注' }}</span>
+          <span>{{ item.publisher.nickname }}</span>
           <time :datetime="item.publishedAt">{{ formatTime(item.publishedAt) }} 发布</time>
         </div>
         <p class="item-preview-description">{{ item.publicDescription }}</p>

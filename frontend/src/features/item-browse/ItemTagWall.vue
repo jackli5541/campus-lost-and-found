@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ItemPhoto from '../../components/ItemPhoto.vue'
 import ItemStatus from '../../components/ItemStatus.vue'
+import ItemCardMetadata from './ItemCardMetadata.vue'
 import type { ItemCard } from '../../services/items'
 import { sharedItemStyle } from './itemTransitions'
 import { useTagWallMotion } from './useTagWallMotion'
@@ -19,7 +20,8 @@ const motion = useTagWallMotion()
         <div class="tag-wall-swing">
           <span class="tag-wall-rope" aria-hidden="true" />
           <q-item :id="'item-' + item.id" clickable :to="{ name: 'item-detail', params: { id: item.id } }"
-            class="tag-wall-item glass-surface" :aria-labelledby="'tag-title-' + item.id" :aria-describedby="'tag-meta-' + item.id"
+            class="tag-wall-item glass-surface" :class="{ 'tag-wall-item--claimed': item.status === 'CLAIMED' }"
+            :aria-labelledby="'tag-title-' + item.id" :aria-describedby="'tag-meta-' + item.id"
             @dragstart.prevent @pointerdown="motion.pointerDown(item.id, $event)"
             @pointermove="motion.pointerMove(item.id, $event)" @pointerup="motion.pointerEnd(item.id, $event)"
             @pointercancel="motion.pointerEnd(item.id, $event)" @lostpointercapture.self="motion.pointerEnd(item.id, $event)"
@@ -35,6 +37,7 @@ const motion = useTagWallMotion()
                 <span class="tag-wall-place">{{ item.area?.label ?? '区域未标注' }}</span>
                 <ItemStatus :status="item.status" />
               </div>
+              <ItemCardMetadata :item="item" />
             </div>
           </q-item>
         </div>
@@ -127,6 +130,8 @@ const motion = useTagWallMotion()
 .tag-wall-item :deep(.item-status) { font-size: 12px; padding: 0; min-height: 0; height: auto; background: transparent; color: inherit; font-weight: 400; }
 .tag-wall-item :deep(.item-status::before) { content: '·'; margin-right: 4px; }
 .tag-wall-item :deep(.item-status .q-icon) { display: none; }
+.tag-wall-item--claimed :deep(.tag-wall-photo .q-img) { filter: saturate(.55); }
+.tag-wall-item--claimed :deep(.item-status.claimed) { color: var(--claimed-ink); font-weight: 600; }
 @container (min-width: 600px) {
   .tag-wall { --tag-gap: 24px; --rail-gap: 28px; }
   .tag-wall-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

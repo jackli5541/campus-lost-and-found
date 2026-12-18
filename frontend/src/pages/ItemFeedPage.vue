@@ -11,6 +11,7 @@ import IosPageHeading from '../components/IosPageHeading.vue'
 import IosEmptyState from '../components/IosEmptyState.vue'
 import IosGroup from '../components/IosGroup.vue'
 import CampusAreaFilter from '../features/item-browse/CampusAreaFilter.vue'
+import ItemCardMetadata from '../features/item-browse/ItemCardMetadata.vue'
 import ItemPreviewDialog from '../features/item-browse/ItemPreviewDialog.vue'
 import { useBrowsePresentation } from '../features/item-browse/browsePresentation'
 import { itemApi, type Area, type ItemCard } from '../services/items'
@@ -255,13 +256,15 @@ function statusLabel(status: ItemCard['status']) {
       </q-banner>
       <ItemTagWall v-if="displayedWall && displayedItems.length" :items="displayedItems" @select="feed.selectedId = $event" />
       <div v-else-if="!mapMode && featuredItem" class="glass-item-list">
-        <article :id="'item-' + featuredItem.id" :key="featuredItem.id" class="item-row featured-item" :class="{ 'item-selected': feed.selectedId === featuredItem.id }">
+        <article :id="'item-' + featuredItem.id" :key="featuredItem.id" class="item-row featured-item"
+          :class="{ 'item-selected': feed.selectedId === featuredItem.id, 'item-row--claimed': featuredItem.status === 'CLAIMED' }">
           <div class="featured-photo"><ItemPhoto :src="featuredItem.coverUrl" :alt="featuredItem.name" fit="contain" eager /></div>
           <span class="featured-label">{{ currentPage === 1 ? '最新拾获' : '拾获物' }}</span>
           <GlassSurface raised class="featured-caption">
             <div class="list-item-copy">
               <h3>{{ featuredItem.name }}</h3>
-              <p>{{ featuredItem.area?.label ?? '区域未标注' }} · {{ statusLabel(featuredItem.status) }}</p>
+              <p class="list-item-meta">{{ featuredItem.area?.label ?? '区域未标注' }} · <span class="list-item-status">{{ statusLabel(featuredItem.status) }}</span></p>
+              <ItemCardMetadata :item="featuredItem" />
             </div>
             <q-btn unelevated no-caps class="list-item-action" :label="featuredItem.status === 'OPEN' ? '认领' : '查看'"
               :aria-label="'详情：' + featuredItem.name" aria-haspopup="dialog" @click="openPreview(featuredItem)" />
@@ -269,10 +272,13 @@ function statusLabel(status: ItemCard['status']) {
         </article>
         <section v-if="recentItems.length" class="recent-items" aria-label="最近拾获">
           <h2>最近拾获</h2>
-          <article v-for="item in recentItems" :id="'item-' + item.id" :key="item.id" class="item-row recent-item" :class="{ 'item-selected': feed.selectedId === item.id }">
+          <article v-for="item in recentItems" :id="'item-' + item.id" :key="item.id" class="item-row recent-item"
+            :class="{ 'item-selected': feed.selectedId === item.id, 'item-row--claimed': item.status === 'CLAIMED' }">
             <div class="recent-photo"><ItemPhoto :src="item.coverUrl" :alt="item.name" /></div>
             <div class="list-item-copy">
-              <h3>{{ item.name }}</h3><p>{{ item.area?.label ?? '区域未标注' }} · {{ statusLabel(item.status) }}</p>
+              <h3>{{ item.name }}</h3>
+              <p class="list-item-meta">{{ item.area?.label ?? '区域未标注' }} · <span class="list-item-status">{{ statusLabel(item.status) }}</span></p>
+              <ItemCardMetadata :item="item" />
             </div>
             <q-btn unelevated no-caps class="list-item-action" :label="item.status === 'OPEN' ? '认领' : '查看'"
               :aria-label="'详情：' + item.name" aria-haspopup="dialog" @click="openPreview(item)" />
@@ -393,17 +399,17 @@ function statusLabel(status: ItemCard['status']) {
 .glass-item-list { display: grid; gap: 14px; }
 .glass-item-list .item-row { padding: 0; border: 0; min-width: 0; }
 .glass-item-list .item-selected { outline: 2px solid var(--glass-accent); outline-offset: 2px; }
-.featured-item { display: block; position: relative; height: 260px; overflow: hidden; border-radius: 26px; background: linear-gradient(160deg, #7fa2ff, #b9a4f5 55%, #f4b8d0); box-shadow: 0 14px 32px rgb(70 80 160 / 25%); }
-.featured-photo { position: absolute; inset: 10px 20px 76px; display: grid; place-items: center; overflow: hidden; border-radius: 18px; }
+.featured-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; position: relative; overflow: hidden; border-radius: 26px; background: linear-gradient(160deg, #7fa2ff, #b9a4f5 55%, #f4b8d0); box-shadow: 0 14px 32px rgb(70 80 160 / 25%); }
+.featured-photo { height: 174px; margin: 10px 20px 0; display: grid; place-items: center; overflow: hidden; border-radius: 18px; }
 .featured-photo :deep(.q-img) { width: 100%; height: 100%; }
 .featured-photo :deep(.photo-placeholder) { background: transparent; }
 .featured-label { position: absolute; top: 18px; left: 20px; background: rgb(255 255 255 / 82%); border-radius: 14px; padding: 4px 10px; font-size: 13px; font-weight: 700; }
-.featured-caption { --glass-radius: 18px; position: absolute; inset: auto 10px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; min-height: 68px; }
+.featured-caption { --glass-radius: 18px; margin: 0 10px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; min-height: 68px; }
 .list-item-copy { flex: 1; min-width: 0; }
 .list-item-copy h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.list-item-copy p { color: var(--glass-muted); font-size: 13px; margin-top: 3px; overflow-wrap: anywhere; line-height: 1.35; }
+.list-item-meta { color: var(--glass-muted); font-size: 13px; margin: 3px 0 3px; overflow-wrap: anywhere; line-height: 1.35; }
 .featured-caption .list-item-copy h3 { font-size: 17px; font-weight: 700; }
-.featured-caption .list-item-copy p { font-size: 12px; color: #33333a; }
+.featured-caption .list-item-meta { font-size: 12px; color: #33333a; }
 .list-item-action { flex: none; min-width: 72px; min-height: 44px; border-radius: 22px; font-weight: 700; font-size: 15px; background: rgb(120 120 128 / 14%); color: var(--glass-accent); }
 .featured-caption .list-item-action { background: #fff; }
 .recent-items h2 { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
@@ -411,11 +417,15 @@ function statusLabel(status: ItemCard['status']) {
 .recent-photo { flex: 0 0 60px; width: 60px; height: 60px; border-radius: 15px; overflow: hidden; background: rgb(255 255 255 / 45%); }
 .recent-photo :deep(.q-img) { width: 100%; height: 100%; }
 .recent-photo :deep(.photo-placeholder) { background: transparent; }
+.item-row--claimed :is(.featured-photo, .recent-photo) :deep(.q-img) { filter: saturate(.55); }
+.item-row--claimed .list-item-status { color: var(--claimed-ink); font-weight: 600; }
+.item-row--claimed .list-item-action { color: var(--claimed-ink); }
 .glass-feed .feed-pagination .q-btn { color: var(--glass-accent) !important; background: rgb(255 255 255 / 55%); }
 @container (min-width: 680px) {
   .glass-feed .items-search-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .glass-item-list { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
-  .featured-item { height: 340px; position: sticky; top: calc(var(--header-height) + 18px); }
+  .featured-item { position: sticky; top: calc(var(--header-height) + 18px); }
+  .featured-photo { height: 254px; }
 }
 @container (max-width: 355px) {
   .glass-feed .feed-filters { --segment-gap: 5px; }

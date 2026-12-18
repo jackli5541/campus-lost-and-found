@@ -122,6 +122,11 @@ async function main() {
         await page.waitForFunction(() => [...document.querySelectorAll('.q-img')].filter(el => { const box = el.getBoundingClientRect(); return box.width && box.height && box.top < innerHeight && box.bottom > 0 }).every(el => el.matches('.photo-placeholder') || el.querySelector('.q-img__image--loaded, .q-img__content .q-img__error')))
         await page.screenshot({ path: path.join(process.env.GLASS_SCREENSHOTS, `${batch}-${filename}.png`) })
       }
+      if (pathname === '/items') {
+        await page.getByRole('link', { name: '我的评论', exact: true }).click()
+        await page.locator('.comments-list').waitFor()
+        assert.equal(new URL(page.url()).pathname, '/me/comments')
+      }
       if (pathname === '/me/claims/claim') {
         await page.getByRole('button', { name: '撤回申请' }).click()
         await page.locator('dialog[open]').waitFor()
