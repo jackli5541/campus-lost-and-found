@@ -149,7 +149,7 @@ onUnmounted(() => {
       <q-input v-model="draft" outlined dense type="textarea" rows="2" aria-label="留言内容" placeholder="写下留言…" :disable="locked" />
       <q-btn unelevated color="primary" type="submit" :disabled="locked" icon="send" aria-label="发送留言" />
     </div>
-    <p v-if="preparing && !pending" class="muted" role="status">正在准备留言…</p>
+    <p v-if="preparing && !pending" class="muted" role="status">{{ image ? '正在处理并上传图片…' : '正在准备留言…' }}</p>
   </q-form>
 </template>
 

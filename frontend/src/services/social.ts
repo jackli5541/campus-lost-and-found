@@ -1,4 +1,5 @@
 import { api, type CursorPage } from './api'
+import { uploadMedia } from './media'
 
 export interface PublicPerson {
   id: string
@@ -54,12 +55,6 @@ interface MessagePage extends CursorPage<Message> {
   peer: PublicPerson
 }
 
-interface UploadedImage {
-  assetId: string
-  previewUrl: string
-  expiresAt: string
-}
-
 function withQuery(path: string, filters: Record<string, string | null | undefined>): string {
   const params = new URLSearchParams()
   for (const [name, value] of Object.entries(filters)) {
@@ -108,10 +103,7 @@ export const socialApi = {
   },
 
   uploadImage(file: File, csrf: string) {
-    const form = new FormData()
-    form.set('purpose', 'MESSAGE')
-    form.set('file', file)
-    return api<UploadedImage>('/media', 'POST', form, csrf)
+    return uploadMedia(file, 'MESSAGE', csrf)
   },
 
   send(id: string, input: MessageInput, csrf: string) {

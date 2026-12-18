@@ -1,4 +1,5 @@
 import { api } from './api'
+import { uploadMedia } from './media'
 
 export interface Category { id: number; label: string }
 export interface Area extends Category { latitude: number; longitude: number }
@@ -89,10 +90,7 @@ export const itemApi = {
   categories: cachedCatalog<Category>('/catalog/categories'),
   areas: cachedCatalog<Area>('/catalog/areas'),
   upload(file: File, csrf: string) {
-    const form = new FormData()
-    form.set('file', file)
-    form.set('purpose', 'ITEM')
-    return api<Upload>('/media', 'POST', form, csrf)
+    return uploadMedia(file, 'ITEM', csrf)
   },
   publish: (input: ItemInput, key: string, csrf: string) =>
     api<Receipt>('/items', 'POST', input, csrf, { 'Idempotency-Key': key }),

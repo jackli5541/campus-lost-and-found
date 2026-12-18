@@ -22,7 +22,10 @@ const registrationNotice = route.query.registered === '1' && !registering
 const fieldErrors = ref<Record<string, string>>({})
 const form = ref<HTMLFormElement>()
 
-onMounted(() => form.value?.querySelector<HTMLInputElement>('input[data-first]')?.focus())
+onMounted(() => {
+  if (!registering) identityApi.prepareLogin()
+  form.value?.querySelector<HTMLInputElement>('input[data-first]')?.focus()
+})
 
 async function submit() {
   if (busy.value) return

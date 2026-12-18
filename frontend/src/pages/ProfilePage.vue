@@ -10,6 +10,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const nickname = ref('')
 const saving = ref(false)
+const uploadingAvatar = ref(false)
 const signingOut = ref(false)
 const profileError = ref('')
 const signOutError = ref('')
@@ -71,7 +72,9 @@ async function saveProfile() {
   saving.value = true
   try {
     const avatar = avatarFile.value
+    uploadingAvatar.value = !!avatar
     const upload = avatar ? await auth.withSession(csrf => identityApi.uploadAvatar(avatar, csrf)) : undefined
+    uploadingAvatar.value = false
     await auth.updateProfile({
       nickname: value === auth.profile?.nickname ? undefined : value,
       avatarMediaId: upload?.assetId,
@@ -81,6 +84,7 @@ async function saveProfile() {
   } catch (error) {
     profileError.value = errorMessage(error)
   } finally {
+    uploadingAvatar.value = false
     saving.value = false
   }
 }
@@ -124,7 +128,7 @@ async function logout() {
         <q-input id="profile-nickname" v-model="nickname" outlined label="昵称" autocomplete="nickname" required
           :disable="saving || signingOut"
           @update:model-value="saved = false; profileError = ''" />
-        <q-btn unelevated color="primary" type="submit" :label="saving ? '保存中…' : '保存资料'"
+        <q-btn unelevated color="primary" type="submit" :label="uploadingAvatar ? '正在上传头像…' : saving ? '保存中…' : '保存资料'"
           :disabled="saving || signingOut || (!avatarFile && nickname.trim() === auth.profile.nickname)" />
         <q-banner v-if="profileError" dense class="error-banner" role="alert">{{ profileError }}</q-banner>
         <span v-if="saved" class="saved-note" role="status">资料已保存</span>

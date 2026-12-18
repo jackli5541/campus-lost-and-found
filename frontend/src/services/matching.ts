@@ -1,5 +1,5 @@
 import { api, type CursorPage } from './api'
-import type { Upload } from './items'
+import { uploadMedia } from './media'
 
 export type ReportStatus = 'OPEN' | 'VERIFYING' | 'FOUND' | 'CLOSED'
 export type CandidateFilter = 'NEW' | 'READ' | 'IGNORED' | 'UNAVAILABLE'
@@ -102,10 +102,7 @@ function paginated(path: string, cursor?: string, filters?: URLSearchParams): st
 
 export const matchingApi = {
   uploadPhoto(file: File, csrf: string) {
-    const form = new FormData()
-    form.set('file', file)
-    form.set('purpose', 'LOST_REPORT')
-    return api<Upload>('/media', 'POST', form, csrf)
+    return uploadMedia(file, 'LOST_REPORT', csrf)
   },
 
   reports(cursor?: string) {

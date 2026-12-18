@@ -50,6 +50,9 @@ export async function apiResponse(path: string, method: string, body?: object, c
       signal,
     })
   } catch {
+    if (path === '/media' && timeout.aborted) {
+      throw new ApiError(0, 'CONNECTION_FAILED', '图片上传超时，请检查网络后重试')
+    }
     throw new ApiError(0, 'CONNECTION_FAILED', '连接超时或服务不可用，请稍后重试')
   }
   if (!response.ok) {
