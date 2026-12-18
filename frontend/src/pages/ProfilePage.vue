@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { errorMessage } from '../services/api'
@@ -16,11 +16,39 @@ const signOutError = ref('')
 const saved = ref(false)
 const avatarFile = ref<File>()
 const avatarInput = ref<HTMLInputElement>()
+const avatarPreview = ref<string>()
+const avatarPerson = computed(() => auth.profile && ({
+  ...auth.profile,
+  avatarUrl: avatarPreview.value ?? auth.profile.avatarUrl,
+}))
+
+function clearAvatar() {
+  if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value)
+  avatarPreview.value = undefined
+  avatarFile.value = undefined
+  if (avatarInput.value) avatarInput.value.value = ''
+}
+
 function chooseAvatar(event: Event) {
-  avatarFile.value = (event.target as HTMLInputElement).files?.[0]
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file) return
   saved.value = false
   profileError.value = ''
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    profileError.value = '请选择 JPEG、PNG 或 WebP 图片'
+    if (avatarInput.value) avatarInput.value.value = ''
+    return
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    profileError.value = '头像大小不能超过 5 MB'
+    if (avatarInput.value) avatarInput.value.value = ''
+    return
+  }
+  clearAvatar()
+  avatarFile.value = file
+  avatarPreview.value = URL.createObjectURL(file)
 }
+onBeforeUnmount(clearAvatar)
 const privateSections = [
   { path: '/me/items', label: '我的发布', icon: 'inventory_2' },
   { path: '/me/comments', label: '我的评论', icon: 'chat_bubble_outline' },
@@ -43,17 +71,12 @@ async function saveProfile() {
   saving.value = true
   try {
     const avatar = avatarFile.value
-    if (avatar && avatar.size > 5 * 1024 * 1024) {
-      profileError.value = '头像大小不能超过 5 MB'
-      return
-    }
     const upload = avatar ? await auth.withSession(csrf => identityApi.uploadAvatar(avatar, csrf)) : undefined
     await auth.updateProfile({
       nickname: value === auth.profile?.nickname ? undefined : value,
       avatarMediaId: upload?.assetId,
     })
-    avatarFile.value = undefined
-    if (avatarInput.value) avatarInput.value.value = ''
+    clearAvatar()
     saved.value = true
   } catch (error) {
     profileError.value = errorMessage(error)
@@ -86,21 +109,24 @@ async function logout() {
           :disabled="saving || signingOut" @change="chooseAvatar" />
         <q-btn round unelevated class="avatar-trigger" aria-label="更换头像" type="button"
           :disabled="saving || signingOut" @click="avatarInput?.click()">
-          <SocialAvatar :person="auth.profile" size="72px" />
+          <SocialAvatar v-if="avatarPerson" :person="avatarPerson" size="72px" />
           <q-avatar size="24px" color="primary" text-color="white" icon="photo_camera" class="avatar-edit" />
         </q-btn>
         <div class="profile-identity">
           <h2>{{ auth.profile.nickname }}</h2>
           <p>{{ auth.profile.email }}</p>
-          <p v-if="avatarFile" role="status">已选择 {{ avatarFile.name }}</p>
+          <p class="avatar-hint">{{ avatarFile ? '头像已选择，保存后生效' : '点击头像更换图片' }}</p>
+          <q-btn v-if="avatarFile" flat color="primary" label="取消更换" :disable="saving || signingOut"
+            type="button" @click="clearAvatar(); profileError = ''" />
         </div>
       </div>
       <q-form class="profile-form" novalidate @submit.prevent="saveProfile">
         <q-input id="profile-nickname" v-model="nickname" outlined label="昵称" autocomplete="nickname" required
-          :error="!!profileError" :error-message="profileError" :disable="saving || signingOut"
+          :disable="saving || signingOut"
           @update:model-value="saved = false; profileError = ''" />
         <q-btn unelevated color="primary" type="submit" :label="saving ? '保存中…' : '保存资料'"
           :disabled="saving || signingOut || (!avatarFile && nickname.trim() === auth.profile.nickname)" />
+        <q-banner v-if="profileError" dense class="error-banner" role="alert">{{ profileError }}</q-banner>
         <span v-if="saved" class="saved-note" role="status">资料已保存</span>
       </q-form>
     </q-card>
