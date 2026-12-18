@@ -151,9 +151,12 @@ async function main() {
       await page.mouse.move(tagBox.x + tagBox.width / 2, tagBox.y + tagBox.height / 2)
       await page.mouse.down()
       await page.mouse.move(tagBox.x + tagBox.width / 2 + 30, tagBox.y + tagBox.height / 2, { steps: 8 })
-      await page.waitForFunction(() => document.querySelector('.tag-wall-swing').style.transform.startsWith('rotate('))
-      const radians = await firstTag.evaluate(el => Math.abs(Math.atan2(new DOMMatrix(getComputedStyle(el.closest('.tag-wall-swing')).transform).b, new DOMMatrix(getComputedStyle(el.closest('.tag-wall-swing')).transform).a)))
-      assert.ok(radians <= Math.PI / 180 + .00001, 'swing must stay within one degree')
+      await page.waitForFunction(() => {
+        const swing = document.querySelector('.tag-wall-swing')
+        const matrix = new DOMMatrix(getComputedStyle(swing).transform)
+        const angle = Math.abs(Math.atan2(matrix.b, matrix.a)) * 180 / Math.PI
+        return angle >= 3 && angle <= 5.001
+      })
       await page.mouse.up()
       assert.equal(new URL(page.url()).pathname, '/items', 'dragging a tag must not open its detail page')
       await page.waitForFunction(() => document.querySelector('.tag-wall-swing').style.transform === '')

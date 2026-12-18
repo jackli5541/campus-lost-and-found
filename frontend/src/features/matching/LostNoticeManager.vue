@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { errorMessage } from '../../services/api'
 import { matchingApi, type LostReport } from '../../services/matching'
-import { lostDate, noticeApi, type OwnerNotice } from '../../services/notices'
+import { defaultNotice, lostDate, noticeApi, type OwnerNotice } from '../../services/notices'
 import { useAuthStore } from '../../stores/auth'
 
 const props = defineProps<{
@@ -41,8 +41,9 @@ async function load() {
       title.value = state.notice.title
       description.value = state.notice.description
     } else if (report.value) {
-      if (!title.value) title.value = ('寻找' + report.value.publicTags.join('、') + '的' + report.value.category.label).slice(0, 80)
-      if (!description.value) description.value = '在' + report.value.area.label + '附近遗失物品，特征为' + report.value.publicTags.join('、') + '。如有线索请站内留言，谢谢！'
+      const draft = defaultNotice(report.value.category.label, report.value.area.label, report.value.publicTags)
+      if (!title.value) title.value = draft.title
+      if (!description.value) description.value = draft.description
     }
     loaded.value = true
   } catch (e) { error.value = errorMessage(e) }

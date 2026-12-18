@@ -10,7 +10,7 @@ import { useAuthStore } from '../../stores/auth'
 import { toCampusInput } from '../matching/reportDisplay'
 import type { BusinessResult } from './assistantApi'
 import LostNoticeManager from '../matching/LostNoticeManager.vue'
-import { lostDate } from '../../services/notices'
+import { defaultNotice, lostDate, noticeApi } from '../../services/notices'
 
 const props = defineProps<{ result: BusinessResult; initialPhoto?: File; requestKey: string }>()
 const emit = defineEmits<{ completed: [message: string] }>()
@@ -39,6 +39,8 @@ const tags = ref(Array.isArray(initial.publicTags) ? initial.publicTags.filter(v
 const start = ref(date(isReport.value ? 'lostStartAt' : 'foundStartAt'))
 const end = ref(date(isReport.value ? 'lostEndAt' : 'foundEndAt'))
 const privateProof = ref('')
+const publishPublicly = ref(true)
+const publicationUnconfirmed = ref(false)
 const photo = shallowRef(props.initialPhoto)
 const photoPreview = ref('')
 const suggestedLocation = ref(false)
@@ -132,8 +134,20 @@ async function confirm() {
         areaId: areaId.value, latitude: latitude.value, longitude: longitude.value, publicTags, foundStartAt: first, foundEndAt: last,
       }, props.requestKey, csrf)
     })
+    let published = false
+    if (isReport.value && publishPublicly.value) {
+      const category = categories.value.find(entry => entry.id === categoryId.value)?.label ?? '物品'
+      const area = areas.value.find(entry => entry.id === areaId.value)?.label ?? '校园'
+      try {
+        const result = await auth.withSession(csrf => noticeApi.publish(receipt.id, defaultNotice(category, area, publicTags), csrf))
+        published = !!result.notice?.visible
+      } catch { /* The private report is already saved. The notice manager can verify or retry. */ }
+      publicationUnconfirmed.value = !published
+    }
     saved.value = receipt.id
-    emit('completed', isReport.value ? '寻物登记已成功提交，编号 ' + receipt.id : '拾获物已成功发布，编号 ' + receipt.id)
+    emit('completed', isReport.value
+      ? (published ? '寻物登记已保存并公开，编号 ' : '寻物登记已成功提交，编号 ') + receipt.id
+      : '拾获物已成功发布，编号 ' + receipt.id)
     if (isReport.value) {
       try { candidates.value = (await matchingApi.candidates('seeker', receipt.id, 'NEW')).items }
       catch { /* 登记已经成功，后续可在详情查看匹配。 */ }
@@ -196,12 +210,12 @@ async function confirm() {
     </RouterLink>
     <small v-if="result.type === 'search' && result.data.nextCursor">还有更多记录，可继续让助手调整条件查询。</small>
   </div>
-  <form v-else class="business-card" @submit.prevent="confirm">
+  <div v-else class="business-card">
     <h3>{{ isReport ? '寻物登记确认' : '拾获物发布确认' }}</h3>
     <p v-if="saved" role="status">✓ {{ isReport ? '寻物登记成功' : '拾获物发布成功' }}
       <RouterLink :to="(isReport ? '/me/reports/' : '/items/') + saved">查看详情</RouterLink>
     </p>
-    <template v-else>
+    <form v-else class="business-fields" @submit.prevent="confirm">
       <p>请核对或修改以下信息，确认后直接提交。</p>
       <fieldset :disabled="saving || loading" class="business-fields">
         <template v-if="!isReport">
@@ -220,13 +234,18 @@ async function confirm() {
         <label>照片{{ isReport ? '（可选）' : '（必需）' }}<input type="file" accept="image/jpeg,image/png,image/webp" @change="choosePhoto" /><small v-if="photo">{{ photo.name }}（已选，可更换）</small>
           <img v-if="photoPreview" class="draft-photo" :src="photoPreview" alt="待发布照片预览" />
         </label>
+        <div v-if="isReport">
+          <label class="business-visibility"><input v-model="publishPublicly" type="checkbox" :aria-describedby="'assistant-visibility-' + requestKey" /> 同时公开寻物启事</label>
+          <p :id="'assistant-visibility-' + requestKey" class="muted">公开后，其他同学可在寻物列表和地图看到遗失标点、公开特征、照片和站内昵称。私密核验线索只对你可见。</p>
+        </div>
       </fieldset>
       <button v-if="!loading && !categories.length" type="button" class="button secondary" @click="catalog">重试加载分类和区域</button>
       <p v-if="error" role="alert" class="business-error">{{ error }}</p>
-      <button type="submit" class="button primary" :disabled="saving || loading || !categories.length">{{ saving ? '正在提交…' : isReport ? '确认登记' : '确认发布' }}</button>
-    </template>
+      <button type="submit" class="button primary" :disabled="saving || loading || !categories.length">{{ saving ? '正在提交…' : isReport ? (publishPublicly ? '确认登记并公开' : '确认登记') : '确认发布' }}</button>
+    </form>
     <template v-if="saved && isReport">
-      <LostNoticeManager v-if="result.type === 'report'" :report-id="saved" :expanded="!!result.data.noticeTitle || !!result.data.noticeDescription"
+      <p v-if="publicationUnconfirmed" role="status" class="business-error">登记已保存，暂未确认启事是否公开。可在下方核对或重新发布。</p>
+      <LostNoticeManager v-if="result.type === 'report'" :report-id="saved" :expanded="publicationUnconfirmed"
         :initial-title="result.data.noticeTitle" :initial-description="result.data.noticeDescription"
         @published="emit('completed', '公开寻物启事已发布，编号 ' + $event)" />
       <h4>当前匹配线索</h4>
@@ -236,7 +255,7 @@ async function confirm() {
         <div><strong>{{ candidate.item?.name }}</strong><p>{{ candidate.item?.description }}</p></div>
       </RouterLink>
     </template>
-  </form>
+  </div>
 </template>
 
 <style scoped>
@@ -257,4 +276,6 @@ h4 { font-size: 14px; color: var(--primary); }
 .business-card p[role="status"] { color: var(--claimed-ink); }
 .business-card p[role="status"] a { color: var(--primary); }
 .business-error { color: var(--error); }
+.business-fields .business-visibility { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.business-fields .business-visibility input { width: 18px; height: 18px; min-height: 0; accent-color: var(--primary); }
 </style>

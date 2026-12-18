@@ -23,6 +23,9 @@ const notice = { id: 'notice-1', title: '寻找黑色折叠伞', description: '�
   publisher: { id: 'owner', nickname: '失主同学' }, publishedAt: '2026-12-17T08:30:00+08:00' }
 let ownerNotice = null
 const writes = []
+const reports = new Map()
+const newNotices = new Map()
+let rejectNextPublication = false
 const queries = []
 const contacts = []
 
@@ -50,6 +53,11 @@ async function mock(page, userId) {
         { id:'found-2', type:'found', title:'同地拾获雨伞', text:'同一地点拾获说明', categoryId:3, latitude:notice.latitude, longitude:notice.longitude, publishedAt:notice.publishedAt, href:'/items/found-2' },
         { ...notice, type:'lost', image:notice.photoUrl, text:notice.description, categoryId:3, area:area.label, publisher:notice.publisher.nickname, tags:notice.publicTags, href:'/notices/notice-1' },
       ]
+      for (const [reportId, entry] of newNotices) {
+        const source = reports.get(reportId).report
+        all.push({ ...entry, type: 'lost', text: entry.description, latitude: source.latitude, longitude: source.longitude,
+          href: '/notices/' + entry.id })
+      }
       const q = url.searchParams.get('q')
       const type = url.searchParams.get('type')
       if (type === 'found') await new Promise(resolve => setTimeout(resolve, 600))
@@ -67,6 +75,27 @@ async function mock(page, userId) {
       contacts.push(req.postDataJSON()); data = { id: 'conversation-1' }
     } else if (endpoint === '/api/v1/me/conversations/conversation-1/messages') data = { items: [], nextCursor: null,
       latestCursor: null, peer: { id: 'owner', nickname: '失主同学', avatarUrl: null } }
+    else if (endpoint === '/api/v1/me/reports' && req.method() === 'POST') {
+      const id = 'new-' + (reports.size + 1)
+      const { latitude, longitude, publicTags, privateProof } = req.postDataJSON()
+      reports.set(id, { report: { ...report, id, latitude, longitude, publicTags }, privateProof, photoUrl: null })
+      data = { id, version: '1', status: 'OPEN' }
+    }
+    else if (/^\/api\/v1\/me\/reports\/new-\d+(?:\/notice)?$/.test(endpoint)) {
+      const id = endpoint.split('/')[5]
+      if (!endpoint.endsWith('/notice')) data = reports.get(id)
+      else {
+        if (req.method() === 'PUT') {
+          if (rejectNextPublication) {
+            rejectNextPublication = false
+            return route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: '启事暂不可用' } } })
+          }
+          newNotices.set(id, { id: 'notice-' + id, ...req.postDataJSON(), active: true, visible: true,
+            publishedAt: notice.publishedAt, updatedAt: notice.publishedAt })
+        }
+        data = { notice: newNotices.get(id) ?? null }
+      }
+    }
     else if (endpoint === '/api/v1/me/reports/report-1') data = { report, privateProof: '绝不公开的核验线索', photoUrl: null }
     else if (endpoint === '/api/v1/me/reports/report-1/notice') {
       if (req.method() === 'PUT') {
@@ -176,6 +205,39 @@ async function mock(page, userId) {
     await owner.getByText('已撤下', { exact: true }).waitFor()
     assert.deepEqual(writes, [{ title: notice.title, description: notice.description }, 'withdraw'])
     assert.equal(await owner.getByRole('link', { name: '查看公开启事' }).count(), 0)
-    console.log('PASS: map marker details, search, nearby sorting, both publication pickers and public notice lifecycle')
+    async function submitReport(path, feature, isPublic) {
+      await owner.goto(base + path)
+      const publicly = owner.getByRole('checkbox', { name: '同时公开寻物启事' })
+      assert.equal(await publicly.isChecked(), true)
+      if (!isPublic) await publicly.uncheck()
+      await owner.getByRole('combobox', { name: '物品类别' }).selectOption('3')
+      await owner.getByLabel('遗失位置地图').click({ position: { x: 20, y: 150 } })
+      await owner.locator('textarea[name=tags]').fill(feature)
+      await owner.locator('textarea[name=proof]').fill('只用于核验的暗记')
+      await owner.getByRole('button', { name: isPublic ? '保存并公开' : '保存登记', exact: true }).click()
+    }
+
+    await submitReport('/me/reports/new', '测试蓝色', true)
+    await owner.waitForURL('**/me/reports/new-1')
+    await owner.getByText('已公开', { exact: true }).waitFor()
+    assert.equal(newNotices.get('new-1').title, '寻找测试蓝色的雨伞水杯')
+    assert.ok(!JSON.stringify(newNotices.get('new-1')).includes('只用于核验'))
+    await visitor.goto(base + '/map')
+    await visitor.getByRole('button', { name: '遗失', exact: true }).click()
+    await visitor.locator('.map-results').getByText('寻找测试蓝色的雨伞水杯', { exact: true }).waitFor()
+
+    await submitReport('/me/reports/new?notice=1', '测试私有', false)
+    await owner.waitForURL('**/me/reports/new-2')
+    await owner.getByText('未公开', { exact: true }).waitFor()
+    assert.equal(newNotices.has('new-2'), false)
+
+    rejectNextPublication = true
+    await submitReport('/me/reports/new?notice=1', '测试失败恢复', true)
+    await owner.waitForURL('**/me/reports/new-3?notice=1&publication=unconfirmed')
+    await owner.getByText(/暂未确认启事是否公开/).waitFor()
+    await owner.getByRole('button', { name: '确认公开发布', exact: true }).click()
+    await owner.getByText('已公开', { exact: true }).waitFor()
+    assert.equal(reports.size, 3, 'retrying the notice must not create another report')
+    console.log('PASS: map and notice lifecycle, default publication, private opt-out and recovery')
   } finally { await browser.close(); server.close() }
 })().catch(error => { console.error(error); server.close(); process.exit(1) })

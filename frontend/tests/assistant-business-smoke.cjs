@@ -65,6 +65,7 @@ const server = http.createServer((req, res) => {
     })
     await require('./amap-fixture.cjs').mockAmap(page)
     const writes = []
+    let reportNotice = null
     const item = {
       id: '12345678-1234-1234-1234-123456789abc', name: '蓝色笔记本', description: '蓝色封皮',
       publicDescription: '蓝色封皮', status: 'OPEN', area: { id: 2, label: '图书馆' },
@@ -132,6 +133,13 @@ const server = http.createServer((req, res) => {
       else if (endpoint === '/api/v1/me/reports' && request.method() === 'POST') {
         writes.push({ body: request.postDataJSON(), key: request.headers()['idempotency-key'] })
         data = { id: 'report-1', version: '1', status: 'OPEN' }
+      } else if (endpoint === '/api/v1/me/reports/report-1/notice') {
+        if (request.method() === 'PUT') {
+          reportNotice = { id: 'notice-1', ...request.postDataJSON(), active: true, visible: true }
+        }
+        data = { notice: reportNotice }
+      } else if (endpoint === '/api/v1/me/reports/report-1') {
+        data = { report: { id: 'report-1', status: 'OPEN', category: { label: '书籍' }, area: { label: '图书馆' }, publicTags: ['蓝色', '横线'] } }
       } else if (endpoint.endsWith('/candidates')) data = { items: [], nextCursor: null }
       await route.fulfill({ json: { data } })
     })
@@ -146,9 +154,11 @@ const server = http.createServer((req, res) => {
     const panel = page.locator('#assistant-panel')
     const resultCard = panel.getByRole('link', { name: /蓝色笔记本/ })
     await resultCard.waitFor()
-    const confirmation = page.getByRole('button', { name: '确认登记', exact: true })
+    const confirmation = page.getByRole('button', { name: '确认登记并公开', exact: true })
     await confirmation.waitFor()
     assert.equal(writes.length, 0, 'Draft must never perform a write')
+    assert.equal(reportNotice, null)
+    assert.equal(await panel.getByRole('checkbox', { name: '同时公开寻物启事' }).isChecked(), true)
     await page.getByLabel('公开特征（逗号分隔）').fill('蓝色，横线')
     await page.getByLabel('私密核验线索（可选，仅本次提交）').fill('首页有我自己写下的特殊标记')
     await confirmation.click()
@@ -165,6 +175,8 @@ const server = http.createServer((req, res) => {
     await panel.getByText(/已标记位置/).waitFor()
     await confirmation.click()
     await page.getByText('寻物登记成功').waitFor()
+    assert.equal(reportNotice.title, '寻找蓝色、横线的书籍')
+    assert.ok(!JSON.stringify(reportNotice).includes('首页有我自己写下的特殊标记'))
     assert.equal(writes.length, 1)
     assert.ok(writes[0].key, 'Idempotency key missing')
     assert.deepEqual(writes[0].body.publicTags, ['蓝色', '横线'])
@@ -217,7 +229,7 @@ const server = http.createServer((req, res) => {
     assert.equal(await photoDraft.inputValue(), '蓝色封皮的笔记本')
     await panel.getByRole('textbox', { name: '聊天消息' }).fill('把刚才的照片发布，图书馆拾获并放在服务台')
     await panel.getByRole('button', { name: '发送', exact: true }).click()
-    const publishCard = panel.locator('form.business-card').filter({ hasText: '拾获物发布确认' })
+    const publishCard = panel.locator('.business-card').filter({ hasText: '拾获物发布确认' })
     await publishCard.getByRole('img', { name: '待发布照片预览' }).waitFor()
     await publishCard.getByText(/已按所选区域中心预填/).waitFor()
     assert.equal(await publishCard.getByLabel('物品名称').inputValue(), '蓝色笔记本')
@@ -232,7 +244,7 @@ const server = http.createServer((req, res) => {
     assert.equal(writes[1].body.longitude, 120.7)
     await panel.getByRole('textbox', { name: '聊天消息' }).fill('我还想发布另一件物品，图书馆服务台领取')
     await panel.getByRole('button', { name: '发送', exact: true }).click()
-    const incomplete = panel.locator('form.business-card').filter({ hasText: '拾获物发布确认' }).last()
+    const incomplete = panel.locator('.business-card').filter({ hasText: '拾获物发布确认' }).last()
     await incomplete.getByLabel('物品名称').waitFor()
     assert.equal(await incomplete.getByLabel('物品名称').inputValue(), '待补充照片的物品')
     await panel.locator('input[type=file][hidden]').setInputFiles({
@@ -241,7 +253,7 @@ const server = http.createServer((req, res) => {
     })
     await panel.getByRole('button', { name: '发送', exact: true }).click()
     await panel.getByText('已生成补充照片后的新版发布草稿。').waitFor()
-    const completedDraft = panel.locator('form.business-card').filter({ hasText: '拾获物发布确认' }).last()
+    const completedDraft = panel.locator('.business-card').filter({ hasText: '拾获物发布确认' }).last()
     await completedDraft.getByRole('img', { name: '待发布照片预览' }).waitFor()
     assert.equal(await completedDraft.getByLabel('物品名称').inputValue(), '另一件蓝色笔记本')
     assert.equal(writes.length, 2, 'Photo supplement must not publish automatically')

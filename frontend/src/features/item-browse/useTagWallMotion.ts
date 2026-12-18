@@ -1,7 +1,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { prefersReducedMotion } from './browsePresentation'
 
-const limit = Math.PI / 180
+const limit = 5 * Math.PI / 180
 const viewportClearance = 6
 const dragThreshold = 8
 const dragResponse = .018

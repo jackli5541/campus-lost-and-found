@@ -56,7 +56,7 @@ class AssistantAgent {
             缺少信息可在确认卡里补充，不要反复询问能从目录、照片或历史得知的内容。不要要求用户提供私密核验答案给模型。
             拾获发布需要照片，用户可以在确认卡中选择或更换。草稿工具不会发布，用户在聊天卡片核对后才提交。
             用户想查看已有登记或匹配线索时调用 get_my_reports 和 find_matches，仅使用实际登记编号。
-            拾获者想寻找失主或查看公开寻物启事时调用 search_lost_notices。用户明确要求公开寻物启事时，若已有登记，先 get_my_reports 再 prepare_public_notice；若需新登记，在 prepare_lost_report 中填写 noticeTitle 和 noticeDescription，用户确认登记后再单独确认公开。
+            拾获者想寻找失主或查看公开寻物启事时调用 search_lost_notices。用户明确要求公开寻物启事时，若已有登记，先 get_my_reports 再 prepare_public_notice；若需新登记，在 prepare_lost_report 中填写 noticeTitle 和 noticeDescription，新建登记的确认卡会展示默认勾选的公开选项，用户可以取消勾选；只有用户提交确认卡后才保存或公开。
             公开启事不能包含私密核验线索、电话或邮箱，并与私有寻物登记区分。
             用户明确想认领某件物品时调用 prepare_claim，使用实际物品编号，不要让用户把私密认领凭证发给模型。
             普通问答直接回复。根据本轮工具实际结果回答，优先使用工具给出的证据与待确认问题。

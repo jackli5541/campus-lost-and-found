@@ -7,6 +7,7 @@ import ItemPhoto from '../../components/ItemPhoto.vue'
 import { ApiError, errorMessage } from '../../services/api'
 import { itemApi, type Area, type Category, type Upload } from '../../services/items'
 import { matchingApi, type ReportDetail, type ReportInput } from '../../services/matching'
+import { defaultNotice, noticeApi } from '../../services/notices'
 import { useAuthStore } from '../../stores/auth'
 import { registerAssistantForm } from '../assistant/assistantStore'
 import { parseCampusInput, toCampusInput } from './reportDisplay'
@@ -20,6 +21,8 @@ const categories = ref<Category[]>([])
 const areas = ref<Area[]>([])
 const loading = ref(true)
 const saving = ref(false)
+const publishPublicly = ref(true)
+const publishingNotice = ref(false)
 const uploading = ref(false)
 const conflict = ref(false)
 const failure = ref('')
@@ -227,8 +230,22 @@ async function save() {
       ? await auth.withSession(csrf => matchingApi.update(original.id, original.version, input, csrf))
       : await publish(input)
     pending.value = undefined
+    let publicationUnconfirmed = false
+    if (!props.id && publishPublicly.value) {
+      const category = categories.value.find(entry => entry.id === input.categoryId)?.label ?? '物品'
+      const area = areas.value.find(entry => entry.id === input.areaId)?.label ?? '校园'
+      publishingNotice.value = true
+      try {
+        const result = await auth.withSession(csrf => noticeApi.publish(receipt.id, defaultNotice(category, area, input.publicTags), csrf))
+        publicationUnconfirmed = !result.notice?.visible
+      } catch {
+        publicationUnconfirmed = true
+      } finally {
+        publishingNotice.value = false
+      }
+    }
     if (active) await router.replace({ name: 'report-detail', params: { id: receipt.id },
-      query: route.query.notice === '1' ? { notice: '1' } : undefined })
+      query: publicationUnconfirmed ? { notice: '1', publication: 'unconfirmed' } : undefined })
   } catch (error) {
     failure.value = errorMessage(error)
     if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
@@ -265,9 +282,8 @@ onMounted(load)
 <template>
   <section class="match-page">
     <PageBack :fallback="returnTo" />
-    <h1>{{ id ? '编辑寻物登记' : route.query.notice === '1' ? '发布寻物启事 · 第一步' : '登记寻物' }}</h1>
-    <p v-if="route.query.notice === '1'" class="muted">先保存寻物登记，再核对公开启事。未经确认不会自动公开。</p>
-    <p v-else-if="id" class="muted">已发布公开启事时，修改类别、地图位置、遗失日期和公开特征也会更新启事。</p>
+    <h1>{{ id ? '编辑寻物登记' : route.query.notice === '1' ? '发布寻物启事' : '登记寻物' }}</h1>
+    <p v-if="id" class="muted">已发布公开启事时，修改类别、地图位置、遗失日期和公开特征也会更新启事。</p>
     <p v-if="loading" class="card state-card glass-surface" role="status">正在加载表单…</p>
     <div v-else-if="loadFailure" class="card state-card glass-surface">
       <p role="alert">{{ loadFailure }}</p>
@@ -328,12 +344,18 @@ onMounted(load)
             v-bind="fieldAccessibility('proof')" aria-describedby="report-proof-help" />
           <span id="report-proof-help" class="muted">仅你可查看，用于日后核验物品归属。</span>
         </label>
+        <div v-if="!id" class="report-visibility">
+          <label><input v-model="publishPublicly" type="checkbox" aria-describedby="report-visibility-help" /> 同时公开寻物启事</label>
+          <p id="report-visibility-help" class="muted">
+            其他同学可在寻物列表和地图看到遗失标点、公开特征、照片和站内昵称。私密特征只对你可见。取消勾选后仍会自动匹配。
+          </p>
+        </div>
       </fieldset>
       <p v-if="fieldError" id="report-field-error" class="error-banner" role="alert">{{ fieldError.message }}</p>
       <p v-if="failure" class="error-banner" role="alert">{{ failure }}</p>
       <div class="match-actions">
         <button v-if="!conflict" class="button primary" :disabled="saving">
-          {{ uploading ? '正在上传照片…' : saving ? '正在保存…' : pending ? '重试同一笔登记' : '保存登记' }}
+          {{ uploading ? '正在上传照片…' : publishingNotice ? '正在公开启事…' : saving ? '正在保存…' : pending ? '重试同一笔登记' : !id && publishPublicly ? '保存并公开' : '保存登记' }}
         </button>
         <RouterLink v-if="conflict" class="button secondary" :to="returnTo">
           {{ id ? '重新打开登记' : '查看我的寻物登记' }}
@@ -354,6 +376,9 @@ onMounted(load)
 }
 
 .report-photo-remove { justify-self: start; }
+.report-visibility { display: grid; gap: 4px; }
+.report-visibility label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; cursor: pointer; }
+.report-visibility input { width: 18px; height: 18px; min-height: 0; accent-color: var(--primary); }
 
 .report-fields {
   display: grid;

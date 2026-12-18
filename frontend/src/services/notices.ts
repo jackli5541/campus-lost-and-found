@@ -49,6 +49,14 @@ export const noticeApi = {
     api<NoticeManagement>(managerPath(reportId), 'DELETE', undefined, csrf),
 }
 
+export function defaultNotice(category: string, area: string, tags: string[]): NoticeInput {
+  const features = tags.join('、')
+  return {
+    title: [...('寻找' + features + '的' + category)].slice(0, 80).join(''),
+    description: '在' + area + '附近遗失物品，特征为' + features + '。如有线索请站内留言，谢谢！',
+  }
+}
+
 export function lostDate(start: string | null, end: string | null) {
   if (start && end && start !== end) return start + ' 至 ' + end
   if (start || end) return (start || end)!

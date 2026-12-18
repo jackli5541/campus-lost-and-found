@@ -92,6 +92,9 @@ onMounted(load)
       <button type="button" class="button secondary" @click="load">重试</button>
     </div>
     <template v-else-if="detail">
+      <p v-if="route.query.publication === 'unconfirmed'" class="error-banner" role="status">
+        寻物登记已保存，暂未确认启事是否公开。请在下方查看发布状态，需要时可重新发布。
+      </p>
       <GlassSurface as="article" class="match-panel">
         <div class="match-heading">
           <h2>{{ detail.report.category.label }} · {{ detail.report.area.label }}</h2>
