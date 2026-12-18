@@ -73,6 +73,24 @@ public class AssistantMultimodalSmoke {
             var textOnly = requests.remove();
             check(textOnly.path("messages").get(1).path("content").isTextual(), "Text-only messaging changed");
             check(requests.isEmpty(), "Unexpected additional model call");
+
+            var route = new RouteAssistant(provider, JSON, null, "route") {
+                @Override Draft analyze(String text) {
+                    check(text.equals("图书馆\n后来去了教学楼"), "Route skill lost conversation evidence");
+                    return new Draft(List.of(), null, "请补充遗失时间");
+                }
+            };
+            var routeAgent = new AssistantAgent(provider, sameModel, route, JSON, null, null, "vision-chat");
+            var progress = new ArrayList<String>();
+            result = routeAgent.reply(new AssistantAgent.Input(List.of(new AssistantAgent.Turn("图书馆", "后来去了哪里？")),
+                    "后来去了教学楼", "route", null, true), null, actor, ignored -> {}, progress::addAll);
+            check(result.results().getFirst().type().equals("route") && result.results().getFirst().draft().question().equals("请补充遗失时间"),
+                    "Explicit route skill lost its editable draft");
+            check(progress.equals(List.of("analyze_lost_route")) && requests.isEmpty(), "Explicit route skill made redundant chat requests");
+
+            var large = edu.campus.lostfound.media.MediaService.sanitizedJpeg(image(4800, 3200));
+            var resized = ImageIO.read(new ByteArrayInputStream(large));
+            check(resized.getWidth() == 1600 && resized.getHeight() == 1066, "Large image lost its expected dimensions");
             System.out.println("PASS: text and image in one streaming request, direct description draft, dedicated model override, text-only chat");
         } finally {
             server.stop(0);
@@ -98,8 +116,12 @@ public class AssistantMultimodalSmoke {
     }
 
     static MultipartFile image() throws IOException {
+        return image(16, 16);
+    }
+
+    private static MultipartFile image(int width, int height) throws IOException {
         var output = new ByteArrayOutputStream();
-        ImageIO.write(new BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB), "png", output);
+        ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "png", output);
         var bytes = output.toByteArray();
         return new MultipartFile() {
             public String getName() { return "file"; }

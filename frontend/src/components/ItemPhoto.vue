@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
-const props = defineProps<{ src?: string | null; alt: string; eager?: boolean; fit?: 'cover' | 'contain' }>()
+const props = defineProps<{ src?: string | null; alt: string; eager?: boolean; thumbnail?: boolean; fit?: 'cover' | 'contain' }>()
 const failed = ref(false)
 const source = computed(() => {
-  if (!props.eager && props.src && /^\/api\/v1\/media\/[0-9a-f-]{36}\/content$/i.test(props.src)) {
+  if ((props.thumbnail || !props.eager) && props.src && /^\/api\/v1\/media\/[0-9a-f-]{36}\/content$/i.test(props.src)) {
     return props.src + '?size=thumbnail'
   }
   return props.src ?? undefined

@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.nio.file.LinkOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -65,6 +66,12 @@ public class MediaService {
         var key = id.toString();
         Path path = pathFor(key);
         byte[] image = sanitizedJpeg(file);
+        byte[] preview;
+        try {
+            preview = thumbnail(image);
+        } catch (IOException exception) {
+            throw storageUnavailable();
+        }
         // Commit the recovery record before creating a file. An interrupted write can then be collected.
         jdbc.sql("""
                 INSERT INTO media_asset(id, owner_id, purpose, object_key, mime_type, byte_size, stage, expires_at)
@@ -80,7 +87,7 @@ public class MediaService {
                     """).param("id", id).query(OffsetDateTime.class).optional().orElseThrow(MediaService::storageUnavailable);
             try {
                 Files.write(path, image, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-                Files.write(thumbnailPath(key), thumbnail(image), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                Files.write(thumbnailPath(key), preview, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             } catch (IOException exception) {
                 LOGGER.warn("Media write failed assetId={} type={}", id, exception.getClass().getSimpleName());
                 throw storageUnavailable();
@@ -169,10 +176,29 @@ public class MediaService {
         }
         try (var file = Files.newInputStream(pathFor(key), LinkOption.NOFOLLOW_LINKS)) {
             byte[] original = file.readAllBytes();
-            return thumbnailRequested ? thumbnail(original) : original;
+            if (!thumbnailRequested) return original;
+            byte[] preview = thumbnail(original);
+            // Reuse a lazily generated variant for immutable bound item and avatar assets.
+            // Staged and private media can expire concurrently and are never backfilled here.
+            if (readable.publicCacheable()) storeLegacyThumbnail(variant, preview);
+            return preview;
         } catch (IOException exception) {
             LOGGER.warn("Media read failed assetId={} type={}", id, exception.getClass().getSimpleName());
             throw notFound();
+        }
+    }
+
+    private void storeLegacyThumbnail(Path variant, byte[] preview) {
+        try {
+            Path temporary = Files.createTempFile(directory, "thumbnail-", ".tmp");
+            try {
+                Files.write(temporary, preview);
+                Files.move(temporary, variant, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
+        } catch (IOException failure) {
+            LOGGER.debug("Thumbnail backfill unavailable type={}", failure.getClass().getSimpleName());
         }
     }
 
@@ -212,7 +238,7 @@ public class MediaService {
         if (file.getSize() > MAX_FILE_BYTES) {
             throw new ApiFailure(413, "MEDIA_TOO_LARGE", "图片大小不能超过 5 MB");
         }
-        try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(file.getBytes()))) {
+        try (var stream = file.getInputStream(); var input = ImageIO.createImageInputStream(stream)) {
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) {
                 throw new ApiFailure(415, "MEDIA_TYPE_INVALID", "请选择 JPEG、PNG 或 WebP 图片");
@@ -237,7 +263,11 @@ public class MediaService {
                     graphics.setColor(Color.WHITE);
                     graphics.fillRect(0, 0, clean.getWidth(), clean.getHeight());
                     graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                    graphics.drawImage(reader.read(0), 0, 0, clean.getWidth(), clean.getHeight(), null);
+                    var parameters = reader.getDefaultReadParam();
+                    // Decode only as many source pixels as the stored image needs.
+                    int sampling = Math.max(1, Math.max(width, height) / COVER_EDGE);
+                    parameters.setSourceSubsampling(sampling, sampling, 0, 0);
+                    graphics.drawImage(reader.read(0, parameters), 0, 0, clean.getWidth(), clean.getHeight(), null);
                 } finally {
                     graphics.dispose();
                 }

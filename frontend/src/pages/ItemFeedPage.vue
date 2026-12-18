@@ -251,7 +251,7 @@ function openPreview(item: ItemCard) {
       <div v-else-if="!mapMode && featuredItem" class="glass-item-list">
         <article :id="'item-' + featuredItem.id" :key="featuredItem.id" class="item-row featured-item"
           :class="{ 'item-selected': feed.selectedId === featuredItem.id, 'item-row--claimed': featuredItem.status === 'CLAIMED' }">
-          <div class="featured-photo"><ItemPhoto :src="featuredItem.coverUrl" :alt="featuredItem.name" fit="cover" eager /></div>
+          <div class="featured-photo"><ItemPhoto :src="featuredItem.coverUrl" :alt="featuredItem.name" fit="cover" eager thumbnail /></div>
           <span class="featured-label">{{ currentPage === 1 ? '最新拾获' : '拾获物' }}</span>
           <GlassSurface raised class="featured-caption">
             <div class="list-item-copy">

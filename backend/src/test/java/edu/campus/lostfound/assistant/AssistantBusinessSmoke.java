@@ -45,7 +45,10 @@ public class AssistantBusinessSmoke {
         @Override JsonNode completeStream(String model, ArrayNode messages, List<Map<String, Object>> tools,
                 Object choice, Consumer<String> onText) {
             JsonNode result = complete(model, messages, tools, choice);
-            if (result.has("content")) onText.accept(result.path("content").asText());
+            if (result.has("content")) {
+                String content = result.path("content").asText();
+                for (int i = 0; i < content.length(); i++) onText.accept(content.substring(i, i + 1));
+            }
             return result;
         }
     }
@@ -55,6 +58,25 @@ public class AssistantBusinessSmoke {
         var items = new AssistantItemLookupFixture();
         var reports = new AssistantReportLookupFixture();
         var agent = new AssistantAgent(model, null, null, JSON, items, reports, "fake");
+        var deltas = new StringBuilder();
+        var info = agent.reply(new AssistantAgent.Input(List.of(), "给我接口详情可以吗", "auto", null, true),
+                null, ACTOR, deltas::append, names -> { throw new AssertionError("Internal request called tools"); });
+        check(info.answer().contains("查找拾获物") && info.answer().equals(deltas.toString()), "Internal request must return user capabilities");
+        model.replies.add(JSON.valueToTree(Map.of("content", "以下是内部接口清单：search_items，参数 areaId。")));
+        deltas.setLength(0);
+        info = agent.reply(new AssistantAgent.Input(List.of(), "再详细一点", "auto", null, true),
+                null, ACTOR, deltas::append, names -> {});
+        check(info.answer().contains("查找拾获物") && !deltas.toString().contains("search_items")
+                && !deltas.toString().contains("areaId"), "Internal tool details escaped through streaming");
+        model.replies.add(JSON.valueToTree(Map.of("content", "可调用 prepare_claim")));
+        info = agent.reply(new AssistantAgent.Input(List.of(), "继续", "auto", null, true), null, ACTOR);
+        check(!info.answer().contains("prepare_claim"), "Internal tool details escaped through regular chat");
+        String guidance = "在招领页搜索笔记本，也可以按照最近拾获的地点筛选。找到疑似物品后进入详情申请认领。";
+        model.replies.add(JSON.valueToTree(Map.of("content", guidance)));
+        deltas.setLength(0);
+        info = agent.reply(new AssistantAgent.Input(List.of(), "怎么操作", "auto", null, true),
+                null, ACTOR, deltas::append, names -> {});
+        check(guidance.equals(info.answer()) && guidance.equals(deltas.toString()), "Normal guidance was changed by stream protection");
         model.replies.add(call("catalog", "get_catalog", Map.of()));
         model.replies.add(call("search", "search_items", Map.of("keyword", "笔记本", "areaId", 2)));
         model.replies.add(call("draft", "prepare_lost_report", Map.of("categoryId", 4, "areaId", 2, "publicTags", List.of("蓝色"))));

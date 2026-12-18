@@ -1,4 +1,5 @@
 import { api, apiResponse, ApiError } from '../../services/api'
+import { prepareImage } from '../../services/media'
 import type { Area, ItemCard, ItemDetail, ItemInput, ItemPage } from '../../services/items'
 import type { LostReport, MatchCandidate, ReportInput } from '../../services/matching'
 import type { CursorPage } from '../../services/api'
@@ -82,13 +83,14 @@ export const assistantApi = {
     file: File | undefined, csrf: string, signal: AbortSignal, onText: (text: string) => void, onTools: (names: string[]) => void, onQueued: () => void = () => {}) {
     const form = new FormData()
     form.set('turn', new Blob([JSON.stringify({ ...input, consent: true })], { type: 'application/json' }))
-    if (file) form.set('file', file, file.name)
+    if (file) form.set('file', await prepareImage(file, 'ITEM'))
     const response = await apiResponse('/assistant/chat/stream', 'POST', form, csrf,
       { Accept: 'application/x-ndjson, application/json' }, { signal, timeoutMs: 315_000 })
     return readChat(response, onText, onTools, onQueued)
   },
-  describe(file: File, csrf: string, signal: AbortSignal) {
-    return api<{ description: string }>('/assistant/descriptions', 'POST', media(file, file.name),
+  async describe(file: File, csrf: string, signal: AbortSignal) {
+    const image = await prepareImage(file, 'ITEM')
+    return api<{ description: string }>('/assistant/descriptions', 'POST', media(image, image.name),
       csrf, undefined, { signal, timeoutMs: 35_000 })
   },
   transcribe(audio: Blob, csrf: string, signal: AbortSignal) {

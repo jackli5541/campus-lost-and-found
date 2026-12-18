@@ -34,6 +34,8 @@ const viewportHeight = ref(0)
 const popup = ref<'skills' | 'describe' | 'route' | 'image' | null>(null)
 let trigger: HTMLElement | null = null
 let scrollPending = false
+let replyFrame = 0
+let bufferedAnswer = ''
 
 type Entry = {
   id: string
@@ -107,6 +109,7 @@ function resetMaterial() {
 
 function cancel() {
   active.value?.abort()
+  clearReplyBuffer()
   active.value = undefined
   pending.value = undefined
   pendingAnswer.value = ''
@@ -114,6 +117,7 @@ function cancel() {
 }
 
 function stopReply() {
+  flushReplyBuffer()
   if (!pendingAnswer.value) {
     cancel()
     return
@@ -165,6 +169,20 @@ function scrollToEnd() {
 function followReply() {
   const log = history.value
   if (!assistant.open || (log && log.scrollHeight - log.scrollTop - log.clientHeight < 64)) scrollToEnd()
+}
+
+function clearReplyBuffer() {
+  if (replyFrame) cancelAnimationFrame(replyFrame)
+  replyFrame = 0
+  bufferedAnswer = ''
+}
+
+function flushReplyBuffer() {
+  const delta = bufferedAnswer
+  clearReplyBuffer()
+  if (!delta) return
+  followReply()
+  pendingAnswer.value += delta
 }
 
 
@@ -277,6 +295,7 @@ async function send() {
   failure.value = ''
   popup.value = null
   pending.value = message
+  clearReplyBuffer()
   pendingAnswer.value = ''
   runningTools.value = false
   scrollToEnd()
@@ -287,10 +306,11 @@ async function send() {
       text, skill, page: message.source,
     }, file, csrf, job.signal, delta => {
       if (active.value !== job) return
-      followReply()
-      pendingAnswer.value += delta
+      bufferedAnswer += delta
+      if (!replyFrame) replyFrame = requestAnimationFrame(flushReplyBuffer)
     }, names => {
       if (active.value !== job) return
+      clearReplyBuffer()
       pendingAnswer.value = ''
       runningTools.value = true
       toolStatus.value = names.map(name => toolNames[name] || '处理工具').join('、')
@@ -327,6 +347,7 @@ async function send() {
     if (active.value === job) failure.value = errorMessage(error)
   } finally {
     if (active.value === job) {
+      flushReplyBuffer()
       active.value = undefined
       if (!failure.value || !pendingAnswer.value) pending.value = undefined
     }

@@ -3,7 +3,7 @@ import type { Upload } from './items'
 
 type MediaPurpose = 'AVATAR' | 'MESSAGE' | 'ITEM' | 'LOST_REPORT'
 
-async function prepareImage(file: File, purpose: MediaPurpose): Promise<File> {
+export async function prepareImage(file: File, purpose: MediaPurpose): Promise<File> {
   const maxEdge = purpose === 'AVATAR' ? 512 : 1600
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) return file
 
