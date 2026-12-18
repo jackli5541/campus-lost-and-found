@@ -18,6 +18,14 @@
 	}
 }
 
+(public_domain_tls) {
+	tls {
+		issuer acme {
+			disable_tlsalpn_challenge
+		}
+	}
+}
+
 http://{$SITE_HOST} {
 	redir {$APP_ORIGIN}{uri} permanent
 }

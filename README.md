@@ -17,6 +17,7 @@ nano .env
 将 `.env` 中 `SITE_ADDRESS` 与 `APP_ORIGIN` 改为实际访问地址，例如 `https://你的服务器IP`（用实际 IP 替换，末尾不加 `/`），并填写强 `POSTGRES_PASSWORD`。可以通过 `openssl rand -hex 24` 生成口令。
 
 - 公网 IP 演示：将 `TLS_MODE` 设为 `public_ip_tls`，服务器须拥有可从互联网直接访问的公网 IP，并开放 TCP 80 和实际 HTTPS 端口。Caddy 使用 Let's Encrypt ACME 的 `shortlived` 配置通过 HTTP-01 申请、续期短期 IP 证书。若 443 已被占用，可配置 `WEB_HTTPS_BIND=8443` 和 `APP_ORIGIN=https://实际IP:8443`，`SITE_ADDRESS` 仍为 `https://实际IP`。
+- 公网域名部署：将域名的 A 记录解析到服务器公网 IP，设置 `SITE_ADDRESS=https://你的域名`、`TLS_MODE=public_domain_tls`，并开放 TCP 80 以自动申请、续期域名证书。直接使用 443 时设置 `APP_ORIGIN=https://你的域名`；直接使用 8443 时设置 `WEB_HTTPS_BIND=8443` 和 `APP_ORIGIN=https://你的域名:8443`。如果宿主机通过按 SNI 分流的 TCP 代理将公网 443 转发到 8443，则仍设置 `WEB_HTTPS_BIND=8443`，但 `APP_ORIGIN=https://你的域名`。
 - 内网 IP 演示：将 `TLS_MODE` 设为 `internal_tls`。Caddy 使用自身 CA 签发 HTTPS 证书。如要完整演示登录、录音等功能，在各演示设备上安装并信任该 CA 的根证书。仅分发公开根证书，服务器 CA 私钥保存在 Docker 卷中。
 - 地图和寻物助手可选配。高德 Web Key 及安全密钥填入 `VITE_AMAP_KEY`、`AMAP_SECURITY_CODE`，AI 网关和模型配置使用 `ASSISTANT_*` 环境变量。配置文件勿提交到仓库。
 
