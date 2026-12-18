@@ -138,16 +138,8 @@ async function main() {
       if (pathname === '/map') {
         await page.getByRole('button', { name: '放大地图' }).click()
         await page.getByRole('button', { name: '缩小地图' }).click()
-        const navLayers = await page.locator('.map-page-nav .glass-surface').evaluateAll(elements => elements.map(element => {
-          const style = getComputedStyle(element, '::after')
-          return { background: style.backgroundImage, filter: style.backdropFilter }
-        }))
-        assert.equal(navLayers.length, 2)
-        for (const layer of navLayers) {
-          assert.match(layer.background, /linear-gradient/)
-          assert.doesNotMatch(layer.background, /rgba\(/)
-          assert.equal(layer.filter, 'none')
-        }
+        assert.equal(await page.locator('.bottom-nav').evaluate(el => getComputedStyle(el).backdropFilter), 'blur(20px) saturate(1.6)')
+        assert.equal(await page.locator('.bottom-nav .glass-surface').count(), 0)
         assert.equal(await page.locator('.campus-map-canvas').evaluate(element => getComputedStyle(element).isolation), 'isolate')
         await page.locator('.map-results .q-item').first().click()
         await page.locator('.map-detail-sheet').waitFor()
@@ -155,36 +147,19 @@ async function main() {
         await page.getByRole('button', { name: '关闭标点详情' }).click()
         await page.locator('.map-detail-sheet').waitFor({ state: 'hidden' })
         await page.emulateMedia({ reducedMotion: 'no-preference' })
-        await page.locator('.bottom-nav-inner').evaluate(nav => {
-          nav.dataset.slideCount = '0'
-          nav.addEventListener('transitionrun', event => {
-            if (event.pseudoElement === '::before' && event.propertyName === 'transform') {
-              nav.dataset.slideCount = String(Number(nav.dataset.slideCount) + 1)
-            }
-          })
-        })
         for (const target of ['/me', '/items', '/notices', '/map']) {
           const tab = page.locator(`nav a[href="${target}"]`)
-          await tab.hover()
-          assert.equal(await tab.locator('.q-focus-helper').evaluate(el => getComputedStyle(el).opacity), '0')
           await tab.click()
           await page.locator(`nav a.q-tab--active[href="${target}"]`).waitFor()
-          assert.equal(await tab.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
+          await page.waitForFunction(href => {
+            const active = document.querySelector('nav .q-tab--active')
+            return active?.getAttribute('href') === href &&
+              getComputedStyle(active).backgroundColor === 'rgba(11, 91, 211, 0.1)' &&
+              getComputedStyle(active).color === 'rgb(11, 91, 211)'
+          }, target)
           assert.equal(await tab.locator('.q-focus-helper').evaluate(el => getComputedStyle(el).opacity), '0')
           assert.equal(await tab.locator('.q-ripple').count(), 0)
-          await page.waitForFunction(() => {
-            const nav = document.querySelector('.bottom-nav-inner')
-            const tab = nav.querySelector('.q-tab--active')
-            const pill = getComputedStyle(nav, '::before')
-            const offset = new DOMMatrix(pill.transform)
-            const navBox = nav.getBoundingClientRect()
-            const tabBox = tab.getBoundingClientRect()
-            return Math.abs(navBox.x + parseFloat(pill.left) + offset.m41 - tabBox.x) < 1 &&
-              Math.abs(navBox.y + parseFloat(pill.top) + offset.m42 - tabBox.y) < 1 &&
-              pill.opacity === '1'
-          })
         }
-        assert.equal(await page.locator('.bottom-nav-inner').getAttribute('data-slide-count'), '4')
       }
       if (pathname === '/me') {
         await page.locator('.assistant-nav').click()

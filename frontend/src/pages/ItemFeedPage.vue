@@ -408,6 +408,9 @@ function openPreview(item: ItemCard) {
 .recent-items h2 { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
 .glass-item-list .recent-item { display: flex; align-items: center; gap: 14px; min-height: 76px; padding-block: 8px; }
 .recent-photo { flex: 0 0 60px; width: 60px; height: 60px; border-radius: 15px; overflow: hidden; background: rgb(255 255 255 / 45%); }
+@media (max-width: 1149px) {
+  .recent-photo { height: auto; aspect-ratio: 4 / 3; }
+}
 .recent-photo :deep(.q-img) { width: 100%; height: 100%; }
 .recent-photo :deep(.photo-placeholder) { background: transparent; }
 .item-row--claimed :is(.featured-photo, .recent-photo) :deep(.q-img) { filter: saturate(.55); }

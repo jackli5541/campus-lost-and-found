@@ -114,10 +114,21 @@ async function main() {
       assert.equal(cardLayout.columns, 'nowrap')
       if (name !== 'desktop') {
         assert.ok(cardLayout.cardTop < 255, 'first card should start near the top')
-        assert.equal(cardLayout.dockBg, 'rgb(241, 244, 250)')
+        assert.equal(cardLayout.dockBg, 'rgba(255, 255, 255, 0.88)')
+        const dock = page.locator('.bottom-nav')
+        const dockBox = await dock.boundingBox()
+        assert.equal(dockBox.x, 12)
+        assert.equal(dockBox.height, 64)
+        assert.equal(dockBox.y + dockBox.height, size.height - 12)
+        assert.equal(await dock.evaluate(el => getComputedStyle(el).backdropFilter), 'blur(20px) saturate(1.6)')
+        assert.equal(await dock.locator('.bottom-nav-inner').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
+        assert.equal(await dock.locator('.assistant-nav').count(), 0)
+        const buttonBox = await page.getByRole('button', { name: '寻物助手', exact: true }).boundingBox()
+        assert.deepEqual(buttonBox, { x: size.width - 68, y: size.height - 140, width: 52, height: 52 })
+        assert.equal(await page.locator('.main-content').evaluate(el => getComputedStyle(el).paddingBottom), '96px')
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
-        const unobscured = await page.evaluate(() => document.querySelector('.tag-wall-slot:last-child').getBoundingClientRect().bottom <= document.querySelector('.bottom-nav').getBoundingClientRect().top)
-        assert.ok(unobscured, 'last card must scroll completely above the navigation')
+        const unobscured = await page.evaluate(() => document.querySelector('.tag-wall-slot:last-child').getBoundingClientRect().bottom <= Math.min(document.querySelector('.bottom-nav').getBoundingClientRect().top, document.querySelector('.assistant-nav').getBoundingClientRect().top))
+        assert.ok(unobscured, 'last card must scroll completely above the navigation and the assistant button')
         await page.evaluate(() => window.scrollTo(0, 0))
       }
       assert.equal(await firstTag.locator('.card-description').innerText(), items[0].publicDescription)
@@ -129,7 +140,7 @@ async function main() {
         assert.ok(await page.locator(`a[href="${target}"]`).count(), `Missing route entry: ${target}`)
       }
       assert.ok(await page.locator('.assistant-nav').isVisible())
-      if (name !== 'desktop') assert.equal(properties.navigationWidth, size.width)
+      if (name !== 'desktop') assert.equal(properties.navigationWidth, size.width - 24)
       else { assert.equal(properties.navigationWidth, 224); assert.ok(properties.contentLeft >= 224) }
       if (process.env.IOS_SCREENSHOTS) {
         await page.waitForFunction(count => [...document.querySelectorAll('.tag-wall-item')].slice(0, count)
@@ -180,6 +191,20 @@ async function main() {
       assert.equal(await page.locator('.featured-item').count(), 1)
       assert.equal(await page.locator('.recent-item').count(), 7)
       assert.equal(await page.locator('.item-row .q-img').count(), 8)
+      if (name !== 'desktop') {
+        for (const selector of ['.featured-photo', '.recent-photo']) {
+          const photo = page.locator(selector).first()
+          const box = await photo.boundingBox()
+          assert.ok(Math.abs(box.width / box.height - 4 / 3) < .04)
+          await photo.locator('.q-img__image--loaded').waitFor()
+          assert.equal(await photo.locator('.q-img__image--loaded').evaluate(el => getComputedStyle(el).objectPosition), '50% 0%')
+        }
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+        assert.ok(await page.evaluate(() =>
+          document.querySelector('.recent-item:last-child').getBoundingClientRect().bottom <= document.querySelector('.assistant-nav').getBoundingClientRect().top
+        ))
+        await page.evaluate(() => window.scrollTo(0, 0))
+      }
       for (const [index, item] of items.entries()) {
         const row = page.locator('.item-row').nth(index)
         assert.equal(await row.locator('.card-description').innerText(), item.publicDescription)

@@ -23,12 +23,13 @@ const server = http.createServer((req, res) => {
     async function assertSeparateAssistant() {
       const boxes = await page.locator('.bottom-nav-inner a.q-tab').evaluateAll(elements =>
         elements.map(element => ({ label: element.innerText.trim().split('\n').at(-1), x: element.getBoundingClientRect().x, width: element.getBoundingClientRect().width })))
-      const assistant = await page.locator('nav .assistant-nav').boundingBox()
-      assert.ok(await page.locator('nav .assistant-nav').getByText('寻物助手', { exact: true }).isVisible())
+      const assistant = await page.locator('.assistant-nav').boundingBox()
       const desktop = page.viewportSize().width >= 1150
+      assert.equal(await page.locator('.assistant-nav-label').isVisible(), desktop)
+      assert.equal(await page.locator('.assistant-nav').getAttribute('aria-label'), '寻物助手')
       const nav = await page.locator('.bottom-nav-inner').boundingBox()
       assert.ok(assistant && Math.abs(assistant.width - assistant.height) < 1, 'Assistant button must be circular')
-      assert.ok(desktop ? assistant.y >= nav.y + nav.height : assistant.x >= nav.x + nav.width, 'Assistant must sit outside the main navigation')
+      assert.ok(desktop ? assistant.y >= nav.y + nav.height : assistant.y + assistant.height <= nav.y, 'Assistant must sit outside the main navigation')
       const order = boxes.sort((a, b) => a.x - b.x).map(box => box.label)
       assert.deepEqual(order, ['招领', '寻物', '地图', '我的'])
     }
@@ -136,7 +137,7 @@ const server = http.createServer((req, res) => {
     })
     await page.goto('http://127.0.0.1:' + server.address().port + '/items')
     await assertSeparateAssistant()
-    await page.locator('nav .assistant-nav').click()
+    await page.locator('.assistant-nav').click()
     await assertAssistantTheme()
     if (process.env.ASSISTANT_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.ASSISTANT_SCREENSHOT_DIR, 'assistant-theme-mobile.png') })
     await page.getByRole('textbox', { name: '聊天消息' }).fill('找一下蓝色笔记本并登记寻物')
@@ -175,7 +176,7 @@ const server = http.createServer((req, res) => {
     assert.equal(await confirmation.count(), 0)
     const feedCard = page.locator('.tag-wall-item')
     const detailTitle = page.getByRole('heading', { name: item.name, level: 1 })
-    const assistantButton = page.locator('nav .assistant-nav')
+    const assistantButton = page.locator('.assistant-nav')
     await feedCard.waitFor()
     await resultCard.click()
     await detailTitle.waitFor()

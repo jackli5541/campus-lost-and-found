@@ -254,6 +254,9 @@ input::placeholder { color: var(--muted); }
 .item-tile-main:focus-visible { outline-offset: -4px; border-radius: var(--radius-control); }
 .item-tile-main:hover h2 { text-decoration: underline; text-underline-offset: 3px; }
 .item-tile-photo { aspect-ratio: 1; min-width: 0; border-radius: 13px; overflow: hidden; background: var(--surface); }
+@media (max-width: 1149px) {
+  .item-tile-photo { aspect-ratio: 4 / 3; }
+}
 :is(.item-tile-photo, .detail-image, .upload-preview) > :is(img, .photo-placeholder) {
   display: block;
   width: 100%;

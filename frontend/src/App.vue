@@ -65,21 +65,19 @@ watch(
     <AssistantPanel v-if="assistantMounted" />
   </div>
 
-  <nav class="bottom-nav glass-app-nav" :class="{ 'map-page-nav': route.name === 'map' }" aria-label="主导航">
-    <div class="bottom-nav-inner glass-surface glass-surface--raised">
-      <q-tabs align="justify" active-color="accent-ink" indicator-color="transparent" no-caps>
-        <q-route-tab to="/items" icon="inventory_2" label="招领" :ripple="false" @click="assistant.open = false" />
-        <q-route-tab to="/notices" icon="campaign" label="寻物" :ripple="false" @click="assistant.open = false" />
-      </q-tabs>
-      <q-tabs align="justify" active-color="accent-ink" indicator-color="transparent" no-caps>
-        <q-route-tab exact to="/map" icon="map" label="地图" :ripple="false" @click="assistant.open = false" />
-        <q-route-tab to="/me" icon="person_outline" label="我的" :ripple="false" @click="assistant.open = false" />
-      </q-tabs>
-    </div>
-    <q-btn round stack no-caps unelevated :ripple="false" icon="auto_awesome" label="寻物助手" class="assistant-nav glass-surface glass-surface--raised"
-      :class="{ 'assistant-nav--open': assistant.open }" aria-label="寻物助手" aria-controls="assistant-panel"
-      :aria-expanded="assistant.open" @click="assistant.open = !assistant.open" />
+  <nav class="bottom-nav glass-app-nav" aria-label="主导航">
+    <q-tabs class="bottom-nav-inner" align="justify" indicator-color="transparent" no-caps>
+      <q-route-tab to="/items" icon="inventory_2" label="招领" :ripple="false" @click="assistant.open = false" />
+      <q-route-tab to="/notices" icon="campaign" label="寻物" :ripple="false" @click="assistant.open = false" />
+      <q-route-tab exact to="/map" icon="map" label="地图" :ripple="false" @click="assistant.open = false" />
+      <q-route-tab to="/me" icon="person_outline" label="我的" :ripple="false" @click="assistant.open = false" />
+    </q-tabs>
   </nav>
+  <q-btn round stack no-caps unelevated :ripple="false" icon="auto_awesome" class="assistant-nav"
+    :class="{ 'assistant-nav--open': assistant.open }" aria-label="寻物助手" aria-controls="assistant-panel"
+    :aria-expanded="assistant.open" @click="assistant.open = !assistant.open">
+    <span class="assistant-nav-label" aria-hidden="true">寻物助手</span>
+  </q-btn>
 </template>
 
 <style scoped>

@@ -31,6 +31,9 @@
 .notice-detail-card { display: grid; gap: 15px; padding: clamp(16px, 4vw, 30px); }
 .notice-detail-card h1, .notice-detail-card h2, .notice-description, .notice-publisher { margin: 0; overflow-wrap: anywhere; }
 .notice-detail-card h2 { font-size: 17px; }
+@media (max-width: 1149px) {
+  .notice-tile-photo { aspect-ratio: 4 / 3; }
+}
 .notice-detail-photo { width: 100%; height: clamp(190px, 42vw, 360px); border-radius: 18px; background: rgb(255 255 255 / 50%); }
 .notice-publisher { font-size: 13px; color: var(--muted); }
 .notice-fact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 12px; background: rgb(255 255 255 / 64%); border-radius: 18px; padding: 14px; }
