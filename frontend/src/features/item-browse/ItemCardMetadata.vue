@@ -4,7 +4,7 @@ import { formatTime, type ItemCard } from '../../services/items'
 defineProps<{ item: ItemCard }>()
 
 const compactTime = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   hourCycle: 'h23', timeZone: 'Asia/Shanghai',
 })
 </script>
@@ -20,7 +20,7 @@ const compactTime = new Intl.DateTimeFormat('zh-CN', {
 </template>
 
 <style scoped>
-.card-metadata { min-width: 0; color: var(--glass-muted); font-size: 12px; line-height: 1.4; }
+.card-metadata { min-width: 0; color: #343743; font-size: 13px; line-height: 1.4; }
 .card-description, .card-publisher { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-description { margin: 0; }
 .card-publication { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 6px; margin-top: 2px; }

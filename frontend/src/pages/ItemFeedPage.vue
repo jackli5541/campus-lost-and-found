@@ -32,8 +32,6 @@ const viewOptions = [
   { value: 'wall' as const, label: '挂签墙' },
   { value: 'list' as const, label: '列表' },
 ]
-const dateLabel = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long', timeZone: 'Asia/Shanghai' })
-  .formatToParts(new Date()).map(part => part.type === 'weekday' ? ' ' + part.value : part.value).join('')
 const statusFilters = [
   { key: 'all', label: '全部' },
   { key: 'open', label: '待认领' },
@@ -169,16 +167,13 @@ function openPreview(item: ItemCard) {
   previewOpen.value = true
 }
 
-function statusLabel(status: ItemCard['status']) {
-  return { OPEN: '待认领', HANDOVER: '待交接', CLAIMED: '已认领' }[status]
-}
 </script>
 
 <template>
   <section class="home items-feed" :class="{ 'glass-feed': !mapMode }">
     <IosPageHeading v-if="mapMode" title="校园地图" description="点标点查看拾获物，放大地图可区分相邻楼栋。" />
     <header v-else class="glass-feed-heading">
-      <div><p class="feed-date">{{ dateLabel }}</p><h1>招领</h1></div>
+      <h1>招领</h1>
       <q-btn unelevated no-caps class="glass-surface glass-surface--raised feed-publish" icon="add" label="我捡到了" to="/items/new" />
     </header>
     <component :is="mapMode ? QCard : GlassSurface" :flat="mapMode || undefined" class="items-search-card" :class="{ 'ios-card': mapMode }">
@@ -189,11 +184,9 @@ function statusLabel(status: ItemCard['status']) {
         </q-input>
         <q-btn type="submit" unelevated color="primary" label="搜索" />
       </q-form>
-      <div class="feed-tools">
-      <CampusAreaFilter v-if="mapMode" :model-value="selectedArea" :areas="filterAreas" @update:model-value="filterArea" />
-      <PageBack v-if="mapMode" fallback="/items" label="返回列表" />
-      <q-btn v-else flat color="primary" icon="map" label="校园地图" to="/map" />
-      <q-btn flat color="primary" icon="edit_note" label="寻物登记" :to="{ name: 'report-new' }" />
+      <div v-if="mapMode" class="feed-tools">
+        <CampusAreaFilter :model-value="selectedArea" :areas="filterAreas" @update:model-value="filterArea" />
+        <PageBack fallback="/items" label="返回列表" />
       </div>
     </component>
     <q-banner v-if="areaError" dense class="error-banner" role="status">
@@ -235,17 +228,17 @@ function statusLabel(status: ItemCard['status']) {
       <h2 ref="resultsHeading" tabindex="-1" class="feed-results-heading">拾获物</h2>
     </div>
     <template v-else>
-      <GlassSurface class="feed-view-glass elastic-segments" role="group" aria-label="招领视图">
-        <q-btn v-for="option in viewOptions" :key="option.value" flat no-caps :ripple="false" :label="option.label"
-          :aria-pressed="browse.view === option.value" @click="browse.view = option.value" />
-      </GlassSurface>
       <div ref="resultsHeading" tabindex="-1" class="feed-results-heading feed-filter-bar">
+        <GlassSurface class="feed-view-glass elastic-segments" role="group" aria-label="招领视图">
+          <q-btn v-for="option in viewOptions" :key="option.value" flat no-caps :ripple="false" :label="option.label"
+            :aria-pressed="browse.view === option.value" @click="browse.view = option.value" />
+        </GlassSurface>
         <div class="feed-filters elastic-segments" role="group" aria-label="认领状态">
           <q-btn v-for="filter in statusFilters" :key="filter.key" unelevated no-caps :ripple="false" :label="filter.label"
             :aria-pressed="browse.status === filter.key" @click="browse.status = filter.key" />
         </div>
         <div class="feed-area">
-          <CampusAreaFilter :model-value="selectedArea" :areas="filterAreas" @update:model-value="filterArea" />
+          <CampusAreaFilter compact :model-value="selectedArea" :areas="filterAreas" @update:model-value="filterArea" />
         </div>
       </div>
     </template>
@@ -258,12 +251,12 @@ function statusLabel(status: ItemCard['status']) {
       <div v-else-if="!mapMode && featuredItem" class="glass-item-list">
         <article :id="'item-' + featuredItem.id" :key="featuredItem.id" class="item-row featured-item"
           :class="{ 'item-selected': feed.selectedId === featuredItem.id, 'item-row--claimed': featuredItem.status === 'CLAIMED' }">
-          <div class="featured-photo"><ItemPhoto :src="featuredItem.coverUrl" :alt="featuredItem.name" fit="contain" eager /></div>
+          <div class="featured-photo"><ItemPhoto :src="featuredItem.coverUrl" :alt="featuredItem.name" fit="cover" eager /></div>
           <span class="featured-label">{{ currentPage === 1 ? '最新拾获' : '拾获物' }}</span>
           <GlassSurface raised class="featured-caption">
             <div class="list-item-copy">
               <h3>{{ featuredItem.name }}</h3>
-              <p class="list-item-meta">{{ featuredItem.area?.label ?? '区域未标注' }} · <span class="list-item-status">{{ statusLabel(featuredItem.status) }}</span></p>
+              <div class="list-item-meta">{{ featuredItem.area?.label ?? '区域未标注' }} <ItemStatus :status="featuredItem.status" /></div>
               <ItemCardMetadata :item="featuredItem" />
             </div>
             <q-btn unelevated no-caps class="list-item-action" :label="featuredItem.status === 'OPEN' ? '认领' : '查看'"
@@ -277,7 +270,7 @@ function statusLabel(status: ItemCard['status']) {
             <div class="recent-photo"><ItemPhoto :src="item.coverUrl" :alt="item.name" /></div>
             <div class="list-item-copy">
               <h3>{{ item.name }}</h3>
-              <p class="list-item-meta">{{ item.area?.label ?? '区域未标注' }} · <span class="list-item-status">{{ statusLabel(item.status) }}</span></p>
+              <div class="list-item-meta">{{ item.area?.label ?? '区域未标注' }} <ItemStatus :status="item.status" /></div>
               <ItemCardMetadata :item="item" />
             </div>
             <q-btn unelevated no-caps class="list-item-action" :label="item.status === 'OPEN' ? '认领' : '查看'"
@@ -371,45 +364,45 @@ function statusLabel(status: ItemCard['status']) {
 }
 
 /* The home design is isolated from the shared map presentation. */
-.glass-feed { --primary: var(--glass-accent); --muted: var(--glass-muted); gap: 14px; padding-bottom: 16px; color: var(--glass-ink); }
-.glass-feed-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
-.glass-feed-heading h1 { font-size: 34px; line-height: 42px; font-weight: 700; letter-spacing: 0; }
-.feed-date { font-size: 13px; font-weight: 600; color: var(--glass-muted); }
+.glass-feed { --primary: var(--glass-accent); --muted: var(--glass-muted); gap: 6px; padding-bottom: 0; color: var(--glass-ink); }
+.glass-feed-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.glass-feed-heading h1 { font-size: 22px; line-height: 30px; font-weight: 700; letter-spacing: 0; }
 .feed-publish { --glass-radius: 22px; min-height: 44px; padding-inline: 14px; font-size: 14px; }
 .feed-publish :deep(.on-left) { margin-right: 6px; }
-.glass-feed .items-search-card { --glass-radius: 24px; padding: 8px; gap: 4px; }
+.glass-feed .items-search-card { --glass-radius: 24px; padding: 0; gap: 0; }
 .glass-feed .feed-search :deep(.q-field__control) { border-radius: 22px; background: rgb(255 255 255 / 68%); }
 .glass-feed .feed-search :deep(.q-field__control::before) { border-color: transparent; }
 .glass-feed .feed-search :deep(.q-field__native) { font-size: 14px; }
 .glass-feed .feed-search .q-btn { border-radius: 22px; background: #1d1d1f !important; font-size: 14px; }
-.glass-feed .items-search-card .feed-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-.glass-feed .feed-tools .q-btn { color: var(--glass-accent) !important; font-size: 14px; }
-.feed-view-glass { --glass-radius: 24px; padding: 4px; }
-.feed-view-glass .q-btn { min-height: 40px; border-radius: 20px; font-size: 14px; font-weight: 700; color: var(--glass-ink); }
+.feed-view-glass { --glass-radius: 24px; padding: 4px; flex: 0 0 auto; }
+.feed-view-glass .q-btn { min-height: 40px; border-radius: 20px; font-size: 13px; padding-inline: 6px; white-space: nowrap; font-weight: 700; color: var(--glass-ink); }
 .feed-view-glass .q-btn[aria-pressed='true'] { color: var(--glass-accent); }
-.feed-filter-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-.glass-feed .feed-filters .q-btn { min-height: 44px; padding-inline: 16px; border-radius: 22px; font-size: 14px; font-weight: 600; color: var(--glass-ink); background: rgb(255 255 255 / 60%); white-space: nowrap; }
+.feed-filter-bar { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: thin; padding: 4px 2px 6px; }
+.feed-filter-bar > * { flex-shrink: 0; }
+.glass-feed .feed-filters { --segment-gap: 3px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.glass-feed .feed-filters .q-btn { min-height: 44px; padding-inline: 5px; border-radius: 22px; font-size: 13px; font-weight: 600; color: var(--glass-ink); background: rgb(255 255 255 / 60%); white-space: nowrap; }
 .glass-feed .feed-filters .q-btn[aria-pressed='true'] { background: transparent; color: var(--glass-accent); }
-.feed-area { flex: 0 1 auto; min-width: 0; max-width: 100%; margin-inline-start: auto; }
-.feed-area :deep(.area-trigger) { color: var(--glass-accent) !important; padding-inline: 0; font-size: 14px; min-height: 44px; }
+.feed-area { flex: 0 0 auto; margin-inline-start: auto; }
+.feed-area :deep(.area-trigger) { color: var(--glass-accent) !important; padding-inline: 5px; font-size: 13px; min-height: 44px; }
 .feed-area :deep(.area-trigger.q-btn--outline::before) { border: 0; }
-.feed-area :deep(.area-trigger .q-icon.on-left) { display: none; }
+.feed-area :deep(.area-trigger .q-icon.on-left) { margin-right: 2px; font-size: 16px; }
 .feed-area :deep(.area-trigger .q-icon.on-right) { margin-left: 2px; font-size: 16px; }
 .feed-area :deep(.area-trigger .block) { white-space: normal; }
 .glass-item-list { display: grid; gap: 14px; }
 .glass-item-list .item-row { padding: 0; border: 0; min-width: 0; }
 .glass-item-list .item-selected { outline: 2px solid var(--glass-accent); outline-offset: 2px; }
 .featured-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; position: relative; overflow: hidden; border-radius: 26px; background: linear-gradient(160deg, #7fa2ff, #b9a4f5 55%, #f4b8d0); box-shadow: 0 14px 32px rgb(70 80 160 / 25%); }
-.featured-photo { height: 174px; margin: 10px 20px 0; display: grid; place-items: center; overflow: hidden; border-radius: 18px; }
+.featured-photo { aspect-ratio: 4 / 3; margin: 10px 10px 0; display: grid; place-items: center; overflow: hidden; border-radius: 18px; }
 .featured-photo :deep(.q-img) { width: 100%; height: 100%; }
 .featured-photo :deep(.photo-placeholder) { background: transparent; }
 .featured-label { position: absolute; top: 18px; left: 20px; background: rgb(255 255 255 / 82%); border-radius: 14px; padding: 4px 10px; font-size: 13px; font-weight: 700; }
 .featured-caption { --glass-radius: 18px; margin: 0 10px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; min-height: 68px; }
 .list-item-copy { flex: 1; min-width: 0; }
 .list-item-copy h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.list-item-meta { color: var(--glass-muted); font-size: 13px; margin: 3px 0 3px; overflow-wrap: anywhere; line-height: 1.35; }
+.list-item-meta { color: #343743; font-size: 13px; margin: 3px 0 3px; overflow-wrap: anywhere; line-height: 1.35; }
 .featured-caption .list-item-copy h3 { font-size: 17px; font-weight: 700; }
-.featured-caption .list-item-meta { font-size: 12px; color: #33333a; }
+.featured-caption .list-item-meta { font-size: 13px; color: #33333a; }
+.list-item-meta :deep(.item-status) { vertical-align: middle; margin-left: 3px; }
 .list-item-action { flex: none; min-width: 72px; min-height: 44px; border-radius: 22px; font-weight: 700; font-size: 15px; background: rgb(120 120 128 / 14%); color: var(--glass-accent); }
 .featured-caption .list-item-action { background: #fff; }
 .recent-items h2 { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
@@ -418,19 +411,18 @@ function statusLabel(status: ItemCard['status']) {
 .recent-photo :deep(.q-img) { width: 100%; height: 100%; }
 .recent-photo :deep(.photo-placeholder) { background: transparent; }
 .item-row--claimed :is(.featured-photo, .recent-photo) :deep(.q-img) { filter: saturate(.55); }
-.item-row--claimed .list-item-status { color: var(--claimed-ink); font-weight: 600; }
 .item-row--claimed .list-item-action { color: var(--claimed-ink); }
 .glass-feed .feed-pagination .q-btn { color: var(--glass-accent) !important; background: rgb(255 255 255 / 55%); }
 @container (min-width: 680px) {
-  .glass-feed .items-search-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .glass-item-list { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
   .featured-item { position: sticky; top: calc(var(--header-height) + 18px); }
-  .featured-photo { height: 254px; }
 }
 @container (max-width: 355px) {
-  .glass-feed .feed-filters { --segment-gap: 5px; }
-  .glass-feed .feed-filters .q-btn { padding-inline: 12px; }
-  .feed-area :deep(.area-trigger) { font-size: 13px; }
-  .feed-area :deep(.area-trigger .q-icon.on-right) { display: none; }
+  .feed-filter-bar { gap: 3px; padding-inline: 0; }
+  .feed-view-glass .q-btn { padding-inline: 3px; }
+  .glass-feed .feed-filters { --segment-gap: 2px; }
+  .glass-feed .feed-filters .q-btn { padding-inline: 3px; }
+  .feed-area :deep(.area-trigger) { min-width: 44px; padding-inline: 8px; }
+  .feed-area :deep(.area-trigger .q-icon.on-left) { margin: 0; font-size: 21px; }
 }
 </style>

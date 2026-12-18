@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import type { Area } from '../../services/items'
 
 const props = defineProps<{
+  compact?: boolean
   areas: Area[]
   modelValue: number | null
 }>()
@@ -61,10 +62,10 @@ function select(id: number | null) {
 
 <template>
   <div class="campus-area-filter">
-    <q-btn outline no-caps color="primary" icon="place" icon-right="expand_more" class="area-trigger"
-      :label="currentLabel" :aria-label="'筛选地点，当前：' + currentLabel" aria-haspopup="dialog"
+    <q-btn outline no-caps color="primary" icon="place" :icon-right="compact ? undefined : 'expand_more'" class="area-trigger" :class="{ 'area-trigger--active': modelValue !== null }"
+      :label="compact ? ($q.screen.width < 360 ? undefined : modelValue === null ? '地点' : '已筛选') : currentLabel" :title="currentLabel" :aria-label="'筛选地点，当前：' + currentLabel" aria-haspopup="dialog"
       @click="show" />
-    <q-btn v-if="modelValue !== null" flat round color="primary" icon="close" class="area-clear"
+    <q-btn v-if="modelValue !== null && !compact" flat round color="primary" icon="close" class="area-clear"
       aria-label="清除地点筛选" @click="select(null)" />
   </div>
 
@@ -107,6 +108,7 @@ function select(id: number | null) {
 
 <style scoped>
 .campus-area-filter { display: flex; flex: 1 1 140px; min-width: 0; align-items: center; gap: 2px; }
+.area-trigger--active { background: #d6e8ff; }
 .area-trigger { min-height: 40px; min-width: 0; flex: 1; }
 .area-trigger :deep(.q-btn__content) { flex-wrap: nowrap; justify-content: space-between; text-align: left; }
 .area-trigger :deep(.block) { flex: 1; overflow-wrap: anywhere; }

@@ -29,7 +29,7 @@ const motion = useTagWallMotion()
             @click="$emit('select', item.id)">
             <span class="tag-wall-hole" aria-hidden="true" />
             <div class="tag-wall-photo" :data-shared-photo="item.id" :style="sharedItemStyle(item.id, 'photo')">
-              <ItemPhoto :src="item.coverUrl" :alt="item.name" fit="contain" />
+              <ItemPhoto :src="item.coverUrl" :alt="item.name" fit="cover" />
             </div>
             <div class="tag-wall-info">
               <h3 :id="'tag-title-' + item.id" class="tag-wall-name" :style="sharedItemStyle(item.id, 'title')">{{ item.name }}</h3>
@@ -48,9 +48,9 @@ const motion = useTagWallMotion()
 
 <style scoped>
 .tag-wall {
-  --rail-gap: 22px;
-  --tag-gap: 16px;
-  padding: 6px 0 0;
+  --rail-gap: 14px;
+  --tag-gap: 12px;
+  padding: 2px 0 0;
   isolation: isolate;
 }
 .tag-wall-grid {
@@ -75,12 +75,12 @@ const motion = useTagWallMotion()
   position: relative;
   display: grid;
   min-width: 0;
-  padding-top: 26px;
+  padding-top: 14px;
   transform-origin: 50% 0;
   transform: rotate(0);
-  --tag-rest-angle: 1.5deg;
+  --tag-rest-angle: 1deg;
 }
-.tag-wall-slot:nth-child(2n) .tag-wall-swing { --tag-rest-angle: -1.5deg; }
+.tag-wall-slot:nth-child(2n) .tag-wall-swing { --tag-rest-angle: -1deg; }
 .tag-wall-slot:nth-child(3n) .tag-wall-swing { --tag-rest-angle: -1deg; }
 .tag-wall-slot[data-moving] > .tag-wall-swing { will-change: transform; }
 .tag-wall-rope {
@@ -89,7 +89,7 @@ const motion = useTagWallMotion()
   top: 0;
   left: calc(50% - 1px);
   width: 2px;
-  height: 40px;
+  height: 27px;
   background: #6f7690;
   pointer-events: none;
 }
@@ -98,9 +98,10 @@ const motion = useTagWallMotion()
   grid-template-rows: auto auto 1fr;
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
-  padding: 10px;
+  padding: 8px;
   min-width: 0;
-  --glass-radius: 26px;
+  --glass-radius: 22px;
+  --glass-surface-gradient: linear-gradient(145deg, #f3f7ff, #e9edf9 65%, #f4f1fa);
   transition: box-shadow 160ms ease;
 }
 .tag-wall-item:hover, .tag-wall-item:focus-visible {
@@ -108,12 +109,12 @@ const motion = useTagWallMotion()
   outline-offset: 2px;
 }
 .tag-wall-item::after { rotate: var(--tag-rest-angle); transform-origin: 50% 0; }
-.tag-wall-hole { position: relative; z-index: 2; width: 12px; height: 12px; margin: 0 auto 8px; border-radius: 6px; background: #fff; box-shadow: inset 0 1px 3px rgb(20 30 70 / 45%); }
+.tag-wall-hole { position: relative; z-index: 2; width: 12px; height: 12px; margin: 0 auto 5px; border-radius: 6px; background: #fff; box-shadow: inset 0 1px 3px rgb(20 30 70 / 45%); }
 .tag-wall-grid--moving .tag-wall-item { touch-action: pan-y; user-select: none; }
-.tag-wall-photo { height: clamp(96px, 29vw, 112px); width: 100%; border-radius: 18px; overflow: hidden; background: rgb(255 255 255 / 40%); }
+.tag-wall-photo { aspect-ratio: 4 / 3; width: 100%; border-radius: 18px; overflow: hidden; background: rgb(255 255 255 / 40%); }
 .tag-wall-photo > :deep(.q-img) { width: 100%; height: 100%; }
 .tag-wall-photo :deep(.photo-placeholder) { background: transparent; }
-.tag-wall-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 4px 2px; }
+.tag-wall-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 6px 2px 2px; }
 .tag-wall-name {
   display: -webkit-box;
   overflow: hidden;
@@ -125,10 +126,9 @@ const motion = useTagWallMotion()
   font-weight: 700;
   overflow-wrap: anywhere;
 }
-.tag-wall-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; min-width: 0; color: #3a3a42; font-size: 12px; line-height: 1.4; }
+.tag-wall-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; min-width: 0; color: #343743; font-size: 13px; line-height: 1.4; }
 .tag-wall-place { min-width: 0; overflow-wrap: anywhere; }
-.tag-wall-item :deep(.item-status) { font-size: 12px; padding: 0; min-height: 0; height: auto; background: transparent; color: inherit; font-weight: 400; }
-.tag-wall-item :deep(.item-status::before) { content: '·'; margin-right: 4px; }
+.tag-wall-item :deep(.item-status) { font-size: 13px; padding: 2px 6px; min-height: 22px; height: auto; font-weight: 700; }
 .tag-wall-item :deep(.item-status .q-icon) { display: none; }
 .tag-wall-item--claimed :deep(.tag-wall-photo .q-img) { filter: saturate(.55); }
 .tag-wall-item--claimed :deep(.item-status.claimed) { color: var(--claimed-ink); font-weight: 600; }
@@ -137,7 +137,6 @@ const motion = useTagWallMotion()
   .tag-wall-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tag-wall-slot:nth-child(2n + 1) .tag-wall-rail { display: none; }
   .tag-wall-slot:nth-child(3n + 1) .tag-wall-rail { display: block; width: calc(300% + var(--tag-gap) * 3); }
-  .tag-wall-photo { height: clamp(148px, 18vw, 180px); }
 }
 @container (max-width: 320px) {
   .tag-wall { --tag-gap: 12px; }

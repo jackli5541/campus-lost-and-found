@@ -9,6 +9,7 @@ const auth = useAuthStore()
 const assistant = useAssistantStore()
 const assistantMounted = ref(assistant.open)
 watch(() => assistant.open, open => { if (open) assistantMounted.value = true })
+const dateLabel = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', weekday: 'short', timeZone: 'Asia/Shanghai' }).format(new Date())
 const route = useRoute()
 const router = useRouter()
 
@@ -26,7 +27,7 @@ watch(
   <header class="site-header glass-app-header" :class="{ 'items-home-header': route.name === 'items' }">
     <q-toolbar class="site-header-inner">
       <q-btn flat no-caps to="/items" class="q-pa-none" aria-label="温州大学校园失物招领首页">
-        <span class="brand"><img class="brand-emblem" src="/branding/wzu-icon.png" alt="" /><span class="brand-text"><span class="brand-school">温州大学</span><span>校园失物招领</span></span></span>
+        <span class="brand"><img class="brand-emblem" src="/branding/wzu-icon.png" alt="" /><span class="brand-text"><span class="brand-school">温州大学<span v-if="route.name === 'items'" class="header-date"> · {{ dateLabel }}</span></span><span>校园失物招领</span></span></span>
       </q-btn>
       <q-space />
       <div class="header-tools">

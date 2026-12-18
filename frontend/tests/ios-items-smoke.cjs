@@ -24,7 +24,7 @@ const art = [
   '<path d="M79 60h82l12 69H67Z" fill="#99A59F"/><path d="M101 63V47q0-19 19-19t19 19v16" stroke="#6A7771" stroke-width="6" fill="none"/>',
   '<rect x="81" y="28" width="78" height="107" rx="6" fill="#79A47B"/><path d="M97 31v101m12-78h32m-32 12h32" stroke="#D8E6CD" stroke-width="3"/>'
 ]
-const cover = index => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160"><rect width="240" height="160" fill="#F2F2F7"/><ellipse cx="120" cy="137" rx="65" ry="5" fill="#D6D6DB"/>${art[index]}</svg>`)
+const cover = index => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${index === 1 ? '40 -40 160 240' : '0 0 240 160'}"><rect x="0" y="-40" width="240" height="240" fill="#F2F2F7"/><ellipse cx="120" cy="137" rx="65" ry="5" fill="#D6D6DB"/>${art[index]}</svg>`)
 const items = names.map((name, index) => ({ id: `fixture-${index}`, name, status: index % 3 === 2 ? 'CLAIMED' : 'OPEN',
   area, publicDescription: '在校园公共区域拾获。', coverUrl: cover(index), publishedAt: '2026-12-17T08:30:00+08:00',
   publisher: { id: 'fixture', nickname: '同学', avatarUrl: null }, isClaimed: index % 3 === 2 }))
@@ -33,7 +33,7 @@ async function main() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const browser = await chromium.launch({ args: ['--no-sandbox'] })
   try {
-    for (const [name, size] of [['mobile', { width: 375, height: 812 }], ['desktop', { width: 1440, height: 900 }]]) {
+    for (const [name, size] of [['small-mobile', { width: 320, height: 667 }], ['mobile', { width: 375, height: 812 }], ['desktop', { width: 1440, height: 900 }]]) {
       const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1 })
       const errors = []
       const listRequests = []
@@ -80,22 +80,56 @@ async function main() {
       })
       assert.match(properties.bg, /radial-gradient/)
       assert.equal(properties.glass, 'blur(16px) saturate(2)')
-      assert.equal(properties.tagRadius, '26px')
-      assert.equal(properties.heading, '34px')
+      assert.equal(properties.tagRadius, '22px')
+      assert.equal(properties.heading, '22px')
       assert.match(properties.icon, /Material Symbols Outlined/)
       assert.equal(properties.overflow, false)
-      assert.equal(properties.columns, name === 'mobile' ? 2 : 3)
+      assert.equal(properties.columns, name === 'desktop' ? 3 : 2)
       const firstTag = page.locator('.tag-wall-item').first()
+      const portrait = page.locator('.tag-wall-item').nth(1).locator('.q-img__image--loaded')
+      await portrait.waitFor()
+      assert.equal(await portrait.evaluate(el => el.naturalHeight > el.naturalWidth && getComputedStyle(el).objectFit === 'cover'), true)
+      const filterBar = page.locator('.feed-filter-bar')
+      assert.equal(await filterBar.evaluate(el => el.scrollWidth > el.clientWidth), false)
+      assert.equal(await page.locator('.feed-tools').count(), 0)
+      assert.equal(await page.locator('.header-date').count(), 1)
+      const cardLayout = await page.evaluate(() => {
+        const tag = document.querySelector('.tag-wall-item')
+        const photo = tag.querySelector('.tag-wall-photo')
+        const photoRect = photo.getBoundingClientRect()
+        const bar = document.querySelector('.feed-filter-bar')
+        const open = tag.querySelector('.item-status.open')
+        return {
+          cardTop: tag.getBoundingClientRect().top,
+          columns: getComputedStyle(bar).flexWrap,
+          photoRatio: photoRect.width / photoRect.height,
+          statusBg: getComputedStyle(open).backgroundColor,
+          metadataSize: getComputedStyle(tag.querySelector('.card-metadata')).fontSize,
+          dockBg: getComputedStyle(document.querySelector('.bottom-nav')).backgroundColor
+        }
+      })
+      assert.ok(Math.abs(cardLayout.photoRatio - 4 / 3) < .04)
+      assert.equal(cardLayout.statusBg, 'rgb(255, 230, 214)')
+      assert.equal(cardLayout.metadataSize, '13px')
+      assert.equal(cardLayout.columns, 'nowrap')
+      if (name !== 'desktop') {
+        assert.ok(cardLayout.cardTop < 255, 'first card should start near the top')
+        assert.equal(cardLayout.dockBg, 'rgb(241, 244, 250)')
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+        const unobscured = await page.evaluate(() => document.querySelector('.tag-wall-slot:last-child').getBoundingClientRect().bottom <= document.querySelector('.bottom-nav').getBoundingClientRect().top)
+        assert.ok(unobscured, 'last card must scroll completely above the navigation')
+        await page.evaluate(() => window.scrollTo(0, 0))
+      }
       assert.equal(await firstTag.locator('.card-description').innerText(), items[0].publicDescription)
       assert.equal(await firstTag.locator('.card-publisher').innerText(), items[0].publisher.nickname)
       assert.equal(await firstTag.locator('time').getAttribute('datetime'), items[0].publishedAt)
       assert.notEqual(await firstTag.locator('.item-status').evaluate(el => getComputedStyle(el).color),
         await page.locator('.tag-wall-item--claimed .item-status').first().evaluate(el => getComputedStyle(el).color))
-      for (const target of ['/items/new', '/me/conversations', '/login', '/me', '/map', '/me/reports/new', '/notices']) {
+      for (const target of ['/items/new', '/me/conversations', '/login', '/me', '/map', '/notices']) {
         assert.ok(await page.locator(`a[href="${target}"]`).count(), `Missing route entry: ${target}`)
       }
       assert.ok(await page.locator('.assistant-nav').isVisible())
-      if (name === 'mobile') assert.equal(properties.navigationWidth, size.width - 32)
+      if (name !== 'desktop') assert.equal(properties.navigationWidth, size.width)
       else { assert.equal(properties.navigationWidth, 224); assert.ok(properties.contentLeft >= 224) }
       if (process.env.IOS_SCREENSHOTS) {
         await page.waitForFunction(count => [...document.querySelectorAll('.tag-wall-item')].slice(0, count)
@@ -107,6 +141,8 @@ async function main() {
       await page.mouse.down()
       await page.mouse.move(tagBox.x + tagBox.width / 2 + 30, tagBox.y + tagBox.height / 2, { steps: 8 })
       await page.waitForFunction(() => document.querySelector('.tag-wall-swing').style.transform.startsWith('rotate('))
+      const radians = await firstTag.evaluate(el => Math.abs(Math.atan2(new DOMMatrix(getComputedStyle(el.closest('.tag-wall-swing')).transform).b, new DOMMatrix(getComputedStyle(el.closest('.tag-wall-swing')).transform).a)))
+      assert.ok(radians <= Math.PI / 180 + .00001, 'swing must stay within one degree')
       await page.mouse.up()
       assert.equal(new URL(page.url()).pathname, '/items', 'dragging a tag must not open its detail page')
       await page.waitForFunction(() => document.querySelector('.tag-wall-swing').style.transform === '')
@@ -151,8 +187,8 @@ async function main() {
         assert.equal(await row.locator('time').getAttribute('datetime'), item.publishedAt)
         assert.equal(await row.evaluate(el => el.classList.contains('item-row--claimed')), item.isClaimed)
       }
-      assert.notEqual(await page.locator('.item-row .list-item-status').first().evaluate(el => getComputedStyle(el).color),
-        await page.locator('.item-row--claimed .list-item-status').first().evaluate(el => getComputedStyle(el).color))
+      assert.notEqual(await page.locator('.item-row .item-status').first().evaluate(el => getComputedStyle(el).color),
+        await page.locator('.item-row--claimed .item-status').first().evaluate(el => getComputedStyle(el).color))
       if (process.env.IOS_SCREENSHOTS) {
         await page.waitForFunction(() => document.querySelector('.featured-photo .q-img__image--loaded'))
         await page.screenshot({ path: path.join(process.env.IOS_SCREENSHOTS, `items-list-${name}.png`) })
