@@ -3,6 +3,7 @@ import GlassSurface from '../../components/GlassSurface.vue'
 import { onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import PageBack from '../../components/PageBack.vue'
+import ItemPhoto from '../../components/ItemPhoto.vue'
 import { errorMessage } from '../../services/api'
 import { lostDate, noticeApi, type PublicNotice } from '../../services/notices'
 import { socialApi } from '../../services/social'
@@ -51,6 +52,7 @@ onMounted(load)
         <div class="notice-tile-top"><span class="notice-overline"><q-icon name="campaign" size="22px" /> 寻物启事</span><span class="notice-status">寻找中</span></div>
         <h1>{{ notice.title }}</h1>
         <p class="notice-publisher">{{ notice.publisher.nickname }} · {{ formatTime(notice.publishedAt) }} 发布</p>
+        <ItemPhoto v-if="notice.photoUrl" :src="notice.photoUrl" alt="寻物物品照片" class="notice-detail-photo" eager />
         <div class="notice-fact-grid">
           <div><span>物品分类</span><strong>{{ notice.category.label }}</strong></div>
           <div><span>遗失区域</span><strong>{{ notice.area.label }}</strong></div>

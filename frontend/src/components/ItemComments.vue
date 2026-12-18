@@ -16,7 +16,7 @@ const route = useRoute()
 const draft = ref('')
 const posting = ref(false)
 const postError = ref('')
-const { entries, nextCursor, loading, failure, load, loadMore, retry } = useCursorPage(async (cursor) => {
+const { entries, nextCursor, loading, loaded, failure, load, loadMore, retry } = useCursorPage(async (cursor) => {
   try {
     return await socialApi.comments(props.itemId, cursor)
   } catch (error) {
@@ -68,7 +68,7 @@ onMounted(() => load())
     </q-form>
     <q-btn v-else outline color="primary" label="登录后评论" :to="{ name: 'login', query: { next: route.fullPath } }" />
 
-    <q-list v-if="entries.length" separator>
+    <q-list v-if="entries.length" separator class="refreshable-results" :aria-busy="loading">
       <q-item v-for="comment in entries" :key="comment.id" class="comment-row">
         <q-item-section avatar><SocialAvatar :person="comment.author" /></q-item-section>
         <q-item-section>
@@ -80,13 +80,13 @@ onMounted(() => load())
         </q-item-section>
       </q-item>
     </q-list>
-    <ListLoading v-if="loading" label="正在加载评论" :rows="1" />
+    <ListLoading v-if="loading && !loaded" label="正在加载评论" :rows="1" />
     <p v-else-if="!entries.length && !failure" class="muted">暂无评论。</p>
     <q-banner v-if="failure" dense class="error-banner" role="alert">
       {{ failure }}
       <template #action><q-btn flat color="negative" label="重试" @click="retry" /></template>
     </q-banner>
-    <q-btn v-else-if="nextCursor && !loading" outline color="primary" label="加载更多评论" @click="loadMore" />
+    <q-btn v-else-if="nextCursor" outline color="primary" label="加载更多评论" :disable="loading" @click="loadMore" />
   </q-card>
 </template>
 

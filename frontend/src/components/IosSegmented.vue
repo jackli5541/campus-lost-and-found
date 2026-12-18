@@ -4,6 +4,6 @@ const model = defineModel<T>({ required: true })
 </script>
 
 <template>
-  <q-btn-toggle v-model="model" :options="options" class="ios-segmented" no-caps unelevated
+  <q-btn-toggle v-model="model" :options="options" class="ios-segmented" no-caps unelevated :ripple="false"
     color="white" text-color="secondary" toggle-color="white" toggle-text-color="primary" />
 </template>

@@ -79,7 +79,7 @@ onMounted(load)
   <section class="notice-manager">
     <div class="manager-header"><h2><q-icon name="campaign" size="20px" /> 公开寻物启事</h2>
       <span v-if="loaded" class="manager-badge">{{ notice?.visible && canPublish ? '已公开' : notice?.active ? '暂时隐藏' : notice ? '已撤下' : '未公开' }}</span></div>
-    <p class="manager-intro">公开启事可供其他同学浏览和提供线索，你的登记仍会持续自动匹配。私密特征、登记照片及联系方式不会公开。</p>
+    <p class="manager-intro">公开启事及物品照片可供其他同学浏览和提供线索，你的登记仍会持续自动匹配。私密特征及联系方式不会公开。</p>
     <p v-if="loading" role="status">正在读取发布状态…</p>
     <p v-if="error" role="alert" class="manager-error">{{ error }}</p>
     <button v-if="!loaded && !loading" class="button secondary" type="button" @click="load">重试</button>
@@ -94,6 +94,7 @@ onMounted(load)
         <div v-if="report" class="manager-preview"><strong>同时公开以下登记信息</strong>
           <span>{{ report.category.label }} · {{ report.area.label }} · {{ dateLabel }}</span>
           <span>公开特征 {{ report.publicTags.join('、') }}</span>
+          <span>物品照片（如已上传）</span>
           <span>站内昵称 {{ auth.profile?.nickname }}</span>
         </div>
         <div class="manager-actions">

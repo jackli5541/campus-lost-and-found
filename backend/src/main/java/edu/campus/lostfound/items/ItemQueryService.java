@@ -13,23 +13,31 @@ import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.concurrent.TimeUnit;
 
 import static edu.campus.lostfound.items.ItemModels.*;
 
 @Service
 class ItemQueryService {
     private final ItemRepository items;
+    private final CatalogCache<Category> categories = new CatalogCache<>();
+    private final CatalogCache<Area> areas = new CatalogCache<>();
 
     ItemQueryService(ItemRepository items) {
         this.items = items;
     }
 
     Page<Card> feed(String q, Integer area, String cursor, int limit) {
-        return page(null, q, area, cursor, limit, ItemQueryService::card);
+        return feed(q, area, null, cursor, limit);
+    }
+
+    Page<Card> feed(String q, Integer area, String status, String cursor, int limit) {
+        return page(null, q, area, status, cursor, limit, ItemQueryService::card);
     }
 
     Page<ManagedCard> mine(UUID owner, String q, Integer area, String cursor, int limit) {
-        return page(owner, q, area, cursor, limit,
+        return page(owner, q, area, null, cursor, limit,
                 row -> new ManagedCard(card(row), Long.toString(row.version()), actions(row.status())));
     }
 
@@ -47,18 +55,31 @@ class ItemQueryService {
     }
 
     List<Category> categories() {
-        return items.categories();
+        return categories.get(items::categories);
     }
 
     List<Area> areas() {
-        return items.areas();
+        return areas.get(items::areas);
+    }
+
+    // Only cache the small public reference catalogs, never account or item state.
+    private static final class CatalogCache<T> {
+        private List<T> value;
+        private long expiresAt;
+        synchronized List<T> get(Supplier<List<T>> load) {
+            if (value == null || System.nanoTime() - expiresAt >= 0) {
+                value = List.copyOf(load.get());
+                expiresAt = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+            }
+            return value;
+        }
     }
 
     static Editor editor(ItemRow row) {
         return new Editor(detail(row), row.fields().coverMediaId(), actions(row.status()));
     }
 
-    private <T> Page<T> page(UUID owner, String rawQuery, Integer area, String cursor, int limit, Function<ItemRow, T> view) {
+    private <T> Page<T> page(UUID owner, String rawQuery, Integer area, String status, String cursor, int limit, Function<ItemRow, T> view) {
         var q = rawQuery == null ? "" : rawQuery.strip();
         if (q.codePointCount(0, q.length()) > 100 || q.indexOf(0) >= 0) {
             throw ApiFailure.validation("搜索关键词最多 100 个字符");
@@ -66,10 +87,13 @@ class ItemQueryService {
         if (limit < 1 || limit > 50 || area != null && (area < 1 || area > Short.MAX_VALUE)) {
             throw ApiFailure.validation("分页大小或校园区域无效");
         }
-        String fingerprint = fingerprint(owner, q, area);
+        if (status != null && !List.of("OPEN", "HANDOVER", "CLAIMED").contains(status)) {
+            throw ApiFailure.validation("物品状态筛选无效");
+        }
+        String fingerprint = fingerprint(owner, q, area, status);
         Position position = cursor == null ? null : decode(cursor, fingerprint);
         String pattern = q.isEmpty() ? null : "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
-        var found = items.list(owner, pattern, area, position, limit + 1);
+        var found = items.list(owner, q, pattern, area, status, position, limit + 1);
         String next = found.size() > limit ? encode(found.get(limit - 1), fingerprint) : null;
         return new Page<>(found.stream().limit(limit).map(view).toList(), next);
     }
@@ -113,9 +137,9 @@ class ItemQueryService {
         }
     }
 
-    private static String fingerprint(UUID owner, String q, Integer area) {
+    private static String fingerprint(UUID owner, String q, Integer area, String status) {
         try {
-            String filters = owner + "|" + area + "|" + q;
+            String filters = owner + "|" + area + "|" + status + "|" + q;
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(filters.getBytes(StandardCharsets.UTF_8));
             return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
         } catch (NoSuchAlgorithmException exception) {

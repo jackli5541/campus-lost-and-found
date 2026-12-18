@@ -287,7 +287,7 @@ onMounted(load)
               {{ photoPreview ? '更换物品照片' : '添加物品照片' }}
             </span>
           </q-btn>
-          <span class="muted">仅你可见。支持 JPEG、PNG 和 WebP，最大 5 MB。</span>
+          <span class="muted">发布寻物启事时照片将公开展示。支持 JPEG、PNG 和 WebP，最大 5 MB。</span>
           <q-btn v-if="photoPreview" type="button" flat color="negative" class="report-photo-remove" label="移除照片"
             :disable="fieldsLocked" @click="removePhoto" />
           <p v-if="photoError" class="field-error" role="alert">{{ photoError }}</p>

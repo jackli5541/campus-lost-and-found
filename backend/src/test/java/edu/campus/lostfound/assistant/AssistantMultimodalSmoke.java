@@ -97,7 +97,7 @@ public class AssistantMultimodalSmoke {
         check(decoded != null && decoded.getWidth() == 16, "Image payload was not a valid picture");
     }
 
-    private static MultipartFile image() throws IOException {
+    static MultipartFile image() throws IOException {
         var output = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB), "png", output);
         var bytes = output.toByteArray();

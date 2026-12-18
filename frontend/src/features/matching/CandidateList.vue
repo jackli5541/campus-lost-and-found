@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import GlassSurface from '../../components/GlassSurface.vue'
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import ItemPhoto from '../../components/ItemPhoto.vue'
 import ItemStatus from '../../components/ItemStatus.vue'
@@ -25,12 +25,16 @@ const filters: { value: CandidateFilter; title: string; empty: string }[] = [
   { value: 'UNAVAILABLE', title: '不可申请', empty: '暂无不可申请的线索' },
 ]
 const selected = ref(filters[0]!)
+const presentedFilter = ref(selected.value)
 const updating = ref(false)
 const feedbackError = ref('')
-const { entries, nextCursor, loading, failure, load, loadMore, retry } = useCursorPage(
+const { entries, nextCursor, loading, loaded, failure, load, loadMore, retry } = useCursorPage(
   cursor => auth.withSession(() =>
     matchingApi.candidates(props.perspective, props.subjectId, selected.value.value, cursor)),
 )
+watch(loading, busy => {
+  if (!busy && !failure.value) presentedFilter.value = selected.value
+})
 
 const unavailableLabels: Record<string, string> = {
   ITEM_REMOVED: '拾获物已下架',
@@ -42,7 +46,7 @@ const unavailableLabels: Record<string, string> = {
 }
 
 function selectFilter(filter: typeof filters[number]) {
-  if (filter.value !== selected.value.value && !loading.value && !updating.value) {
+  if (filter.value !== selected.value.value && !updating.value) {
     selected.value = filter
     feedbackError.value = ''
     void load()
@@ -83,14 +87,14 @@ onMounted(() => load())
         type="button"
         class="button secondary candidate-filter"
         :aria-pressed="selected.value === filter.value"
-        :disabled="loading || updating"
+        :disabled="updating"
         @click="selectFilter(filter)"
       >
         {{ filter.title }}
       </button>
     </div>
 
-    <ul v-if="entries.length" class="match-list candidate-list">
+    <ul v-if="entries.length" class="match-list candidate-list refreshable-results" :aria-busy="loading" :inert="loading || !!failure">
       <li v-for="candidate in entries" :key="candidate.id" class="candidate">
         <RouterLink
           v-if="candidate.item"
@@ -168,10 +172,10 @@ onMounted(() => load())
     </ul>
 
     <p v-if="feedbackError" class="error-banner" role="alert">{{ feedbackError }}</p>
-    <p v-if="loading" class="muted" role="status">正在加载线索…</p>
-    <div v-else-if="!entries.length && !failure" class="muted" role="status">
-      <p>{{ selected.empty }}</p>
-      <p v-if="selected.value === 'NEW'">登记或拾获物更新后，可刷新查看匹配结果。</p>
+    <p v-if="loading && !loaded" class="muted" role="status">正在加载线索…</p>
+    <div v-else-if="!entries.length && !failure" class="muted refreshable-results" role="status" :aria-busy="loading">
+      <p>{{ presentedFilter.empty }}</p>
+      <p v-if="presentedFilter.value === 'NEW'">登记或拾获物更新后，可刷新查看匹配结果。</p>
     </div>
     <p v-if="failure" class="error-banner" role="alert">{{ failure }}</p>
     <button v-if="failure" type="button" class="button secondary" :disabled="updating" @click="retry">

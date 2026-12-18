@@ -36,6 +36,8 @@ async function main() {
     for (const [name, size] of [['mobile', { width: 375, height: 812 }], ['desktop', { width: 1440, height: 900 }]]) {
       const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1 })
       const errors = []
+      const listRequests = []
+      let failNextOpen = false
       page.on('pageerror', error => errors.push(error.message))
       await page.route('**/api/v1/**', async route => {
         const url = new URL(route.request().url())
@@ -45,7 +47,17 @@ async function main() {
         if (endpoint === '/catalog/areas') return data([area])
         if (endpoint === '/items') {
           const q = url.searchParams.get('q')
-          return data({ items: items.filter(item => !q || item.name.includes(q)), nextCursor: null })
+          const status = url.searchParams.get('status')
+          const limit = Number(url.searchParams.get('limit') || 20)
+          const offset = Number(url.searchParams.get('cursor') || 0)
+          listRequests.push({ q, status, limit, offset })
+          const matches = items.filter(item => (!q || item.name.includes(q)) && (!status || item.status === status))
+          if (status) await new Promise(resolve => setTimeout(resolve, 650))
+          if (status === 'OPEN' && failNextOpen) {
+            failNextOpen = false
+            return route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: '测试请求失败' } } })
+          }
+          return data({ items: matches.slice(offset, offset + limit), nextCursor: offset + limit < matches.length ? String(offset + limit) : null })
         }
         return data([])
       })
@@ -81,8 +93,26 @@ async function main() {
           .every(card => card.querySelector('.q-img__image--loaded') && !card.querySelector('.photo-placeholder')), properties.columns)
         await page.screenshot({ path: path.join(process.env.IOS_SCREENSHOTS, `items-${name}.png`) })
       }
+      const tag = await page.locator('.tag-wall-item').first().elementHandle()
+      const headerBefore = await page.locator('.site-header').boundingBox()
+      const navBefore = await page.locator('.bottom-nav').boundingBox()
+      await page.getByRole('button', { name: '已认领', exact: true }).click()
+      await page.locator('.feed-results[aria-busy="true"]').waitFor()
+      assert.equal(await page.locator('.tag-wall-item').count(), 6)
+      assert.equal(await tag.evaluate(el => el.isConnected), true)
+      assert.deepEqual(await page.locator('.site-header').boundingBox(), headerBefore, 'header should not jump during filtering')
+      assert.deepEqual(await page.locator('.bottom-nav').boundingBox(), navBefore, 'navigation should remain anchored')
+      assert.equal(await page.locator('.list-feedback').count(), 0)
+      if (process.env.IOS_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.IOS_SCREENSHOTS, `items-filter-pending-${name}.png`) })
+      await page.waitForFunction(() => document.querySelectorAll('.tag-wall-item').length === 2)
+      await page.getByRole('button', { name: '全部', exact: true }).click()
+      await page.waitForFunction(() => document.querySelectorAll('.tag-wall-item').length === 6)
       await page.getByRole('button', { name: '下一页' }).click()
       await page.getByText('帆布包', { exact: true }).waitFor()
+      const requestsAfterNext = listRequests.length
+      await page.getByRole('button', { name: '上一页' }).click()
+      await page.getByText('黑色折叠伞', { exact: true }).waitFor()
+      assert.equal(listRequests.length, requestsAfterNext, 'previous page should use the bounded cache')
       await page.getByRole('button', { name: '列表', exact: true }).click()
       await page.locator('.item-row').first().waitFor()
       assert.equal(await page.locator('.item-row').count(), 8)
@@ -95,9 +125,29 @@ async function main() {
       }
       await page.getByRole('button', { name: '详情：黑色折叠伞' }).click()
       await page.getByRole('button', { name: '关闭详情' }).click()
+      const featured = await page.locator('.featured-item').elementHandle()
       await page.getByRole('button', { name: '已认领', exact: true }).click()
-      assert.equal(await page.locator('.item-row').count(), 2)
+      await page.locator('.feed-results[aria-busy="true"]').waitFor()
+      assert.equal(await page.locator('.item-row').count(), 8, 'keep previous rows during a slow filter request')
+      assert.equal(await featured.evaluate(el => el.isConnected), true, 'do not remount the results while loading')
+      assert.equal(await page.locator('.list-feedback').count(), 0, 'do not flash a skeleton over loaded results')
+      assert.match(await page.getByRole('button', { name: '已认领', exact: true }).evaluate(el => getComputedStyle(el).transitionProperty), /background-color/)
+      await page.waitForFunction(() => document.querySelectorAll('.item-row').length === 2)
+      assert.equal(listRequests.at(-1).status, 'CLAIMED', 'status must be sent to server')
+      failNextOpen = true
+      await page.getByRole('button', { name: '待认领', exact: true }).click()
+      await page.locator('.feed-results[aria-busy="true"]').waitFor()
+      assert.equal(await page.locator('.item-row').count(), 2, 'retain the claimed results until the new request completes')
+      await page.getByText('当前仍显示上次结果。').waitFor()
+      assert.equal(await page.locator('.item-row').count(), 2, 'preserve old results on a failed filter request')
+      await page.getByRole('button', { name: '重试', exact: true }).click()
+      await page.waitForFunction(() => document.querySelectorAll('.item-row').length === 6)
+      await page.getByRole('button', { name: '已认领', exact: true }).click()
+      await page.locator('.feed-results[aria-busy="true"]').waitFor()
       await page.getByRole('button', { name: '全部', exact: true }).click()
+      await page.waitForFunction(() => document.querySelectorAll('.item-row').length === 8 && document.querySelector('.feed-results').getAttribute('aria-busy') === 'false')
+      await page.waitForTimeout(750)
+      assert.equal(await page.locator('.item-row').count(), 8, 'discard the superseded status response')
       await page.getByRole('button', { name: '筛选地点，当前：全部地点' }).click()
       await page.getByRole('button', { name: '图书馆', exact: true }).click()
       await page.getByRole('searchbox', { name: '搜索拾获物' }).click()

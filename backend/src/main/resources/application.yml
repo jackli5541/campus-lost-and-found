@@ -36,6 +36,11 @@ app:
     account-limit: ${AUTH_ACCOUNT_LIMIT:10}
     private-jwk-path: ${AUTH_PRIVATE_JWK_PATH:}
   assistant:
+    concurrency: ${ASSISTANT_CONCURRENCY:4}
+    queue-size: ${ASSISTANT_QUEUE_SIZE:12}
+    requests-per-minute: ${ASSISTANT_REQUESTS_PER_MINUTE:10}
+    queue-wait-seconds: ${ASSISTANT_QUEUE_WAIT_SECONDS:8}
+    retries: ${ASSISTANT_RETRIES:1}
     api-base: ${ASSISTANT_API_BASE:}
     api-key: ${ASSISTANT_API_KEY:}
     vision-model: ${ASSISTANT_VISION_MODEL:}

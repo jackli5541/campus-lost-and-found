@@ -24,6 +24,8 @@ const AmapCampusMap = defineAsyncComponent(() => import('../features/item-browse
 const amapKey = import.meta.env.VITE_AMAP_KEY?.trim()
 const amapFailed = ref(false)
 const wallView = computed(() => !props.mapMode && browse.view === 'wall')
+const displayedView = ref(browse.view)
+const displayedWall = computed(() => !props.mapMode && displayedView.value === 'wall')
 const matchingItems = computed(() => props.mapMode ? feed.items : shown.value)
 const viewOptions = [
   { value: 'wall' as const, label: '挂签墙' },
@@ -42,16 +44,13 @@ const catalog = ref<Area[]>([])
 const areaError = ref(false)
 const focusedArea = ref<number | null>(selectedArea.value)
 const pageKey = props.mapMode ? 'map' : 'items'
-const pageLimit = props.mapMode ? 50 : undefined
-const pageSize = computed(() => wallView.value ? 6 : 10)
-const currentPage = computed(() => feed.pages[pageKey])
-const pageStart = computed(() => (currentPage.value - 1) * pageSize.value)
-const pageEnd = computed(() => currentPage.value * pageSize.value)
-const displayedItems = computed(() => matchingItems.value.slice(pageStart.value, pageEnd.value))
+const pageSize = computed(() => props.mapMode ? 50 : wallView.value ? 6 : 10)
+const currentPage = computed(() => feed.currentPage)
+const displayedItems = matchingItems
 const featuredItem = computed(() => displayedItems.value[0])
 const recentItems = computed(() => displayedItems.value.slice(1))
-const hasNextPage = computed(() => matchingItems.value.length > pageEnd.value)
-const lastPage = computed(() => feed.nextCursor ? null : Math.max(1, Math.ceil(matchingItems.value.length / pageSize.value)))
+const hasNextPage = computed(() => !!feed.nextCursor)
+const lastPage = computed(() => feed.lastPage)
 const resultsHeading = ref<HTMLElement>()
 const mapPanel = ref<HTMLElement>()
 const previewItem = ref<ItemCard>()
@@ -100,31 +99,22 @@ async function loadAreas() {
 
 onMounted(() => {
   void loadAreas()
-  if (!feed.loaded) {
-    void feed.load(false, pageLimit)
-  } else if (pageLimit && feed.nextCursor && feed.items.length < pageLimit) {
-    void feed.load(true, pageLimit - feed.items.length)
-  } else {
-    void feed.refreshSelection()
-  }
+  void feed.resume(pageSize.value)
 })
 
-watch(() => [browse.view, browse.status], () => { feed.pages.items = 1 })
-watch([() => feed.loaded, () => feed.loading, () => feed.error, () => feed.nextCursor,
-  () => matchingItems.value.length, pageEnd], () => {
-  if (!feed.loaded || feed.loading || feed.error) return
-  if (feed.nextCursor && matchingItems.value.length <= pageEnd.value) {
-    void feed.load(true, pageLimit)
-  } else if (lastPage.value !== null && currentPage.value > lastPage.value) {
-    feed.pages[pageKey] = lastPage.value
-  }
+watch(() => [browse.view, browse.status], () => search())
+watch(() => feed.loaded, loaded => {
+  if (loaded) displayedView.value = browse.view
 })
 
 async function turnPage(page: number) {
-  feed.pages[pageKey] = page
+  await feed.loadPage(page, pageSize.value)
+  if (!feed.loaded || feed.loading || feed.error || feed.currentPage !== page) return
   await nextTick()
   resultsHeading.value?.focus({ preventScroll: true })
-  resultsHeading.value?.scrollIntoView({ block: 'start' })
+  if (resultsHeading.value && resultsHeading.value.getBoundingClientRect().top < 0) {
+    resultsHeading.value.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  }
 }
 
 onBeforeRouteLeave(() => { feed.scroll[pageKey] = window.scrollY })
@@ -133,7 +123,8 @@ watch(() => feed.items.find(item => item.id === feed.selectedId)?.area?.id,
 
 function search() {
   focusedArea.value = selectedArea.value
-  void feed.search({ q: keyword.value, areaId: selectedArea.value }, pageLimit)
+  const status = props.mapMode || browse.status === 'all' ? undefined : browse.status === 'open' ? 'OPEN' : 'CLAIMED'
+  void feed.search({ q: keyword.value, areaId: selectedArea.value, status }, pageSize.value)
 }
 
 watch(keyword, (_, __, onCleanup) => {
@@ -163,8 +154,6 @@ function chooseArea(id: number) {
 
 async function focusCard(id: string) {
   feed.selectedId = id
-  const index = matchingItems.value.findIndex(item => item.id === id)
-  if (index >= 0) feed.pages[pageKey] = Math.floor(index / pageSize.value) + 1
   await nextTick()
   document.getElementById('item-' + id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 }
@@ -245,13 +234,13 @@ function statusLabel(status: ItemCard['status']) {
       <h2 ref="resultsHeading" tabindex="-1" class="feed-results-heading">拾获物</h2>
     </div>
     <template v-else>
-      <GlassSurface class="feed-view-glass" role="group" aria-label="招领视图">
-        <q-btn v-for="option in viewOptions" :key="option.value" flat no-caps :label="option.label"
+      <GlassSurface class="feed-view-glass elastic-segments" role="group" aria-label="招领视图">
+        <q-btn v-for="option in viewOptions" :key="option.value" flat no-caps :ripple="false" :label="option.label"
           :aria-pressed="browse.view === option.value" @click="browse.view = option.value" />
       </GlassSurface>
       <div ref="resultsHeading" tabindex="-1" class="feed-results-heading feed-filter-bar">
-        <div class="feed-filters" role="group" aria-label="认领状态">
-          <q-btn v-for="filter in statusFilters" :key="filter.key" unelevated no-caps :label="filter.label"
+        <div class="feed-filters elastic-segments" role="group" aria-label="认领状态">
+          <q-btn v-for="filter in statusFilters" :key="filter.key" unelevated no-caps :ripple="false" :label="filter.label"
             :aria-pressed="browse.status === filter.key" @click="browse.status = filter.key" />
         </div>
         <div class="feed-area">
@@ -259,65 +248,71 @@ function statusLabel(status: ItemCard['status']) {
         </div>
       </div>
     </template>
-    <ItemTagWall v-if="wallView && displayedItems.length" :items="displayedItems" @select="feed.selectedId = $event" />
-    <div v-else-if="!mapMode && featuredItem" class="glass-item-list">
-      <article :id="'item-' + featuredItem.id" class="item-row featured-item" :class="{ 'item-selected': feed.selectedId === featuredItem.id }">
-        <div class="featured-photo"><ItemPhoto :src="featuredItem.coverUrl" :alt="featuredItem.name" fit="contain" eager /></div>
-        <span class="featured-label">{{ currentPage === 1 ? '最新拾获' : '拾获物' }}</span>
-        <GlassSurface raised class="featured-caption">
-          <div class="list-item-copy">
-            <h3>{{ featuredItem.name }}</h3>
-            <p>{{ featuredItem.area?.label ?? '区域未标注' }} · {{ statusLabel(featuredItem.status) }}</p>
+    <div class="feed-results refreshable-results" :aria-busy="feed.loading && feed.hasSnapshot">
+      <q-banner v-if="feed.error && feed.hasSnapshot" rounded class="error-banner" role="alert">
+        更新失败。{{ feed.error }}<span v-if="displayedItems.length"> 当前仍显示上次结果。</span>
+        <template #action><q-btn flat color="negative" label="重试" @click="feed.retry(pageSize)" /></template>
+      </q-banner>
+      <ItemTagWall v-if="displayedWall && displayedItems.length" :items="displayedItems" @select="feed.selectedId = $event" />
+      <div v-else-if="!mapMode && featuredItem" class="glass-item-list">
+        <article :id="'item-' + featuredItem.id" :key="featuredItem.id" class="item-row featured-item" :class="{ 'item-selected': feed.selectedId === featuredItem.id }">
+          <div class="featured-photo"><ItemPhoto :src="featuredItem.coverUrl" :alt="featuredItem.name" fit="contain" eager /></div>
+          <span class="featured-label">{{ currentPage === 1 ? '最新拾获' : '拾获物' }}</span>
+          <GlassSurface raised class="featured-caption">
+            <div class="list-item-copy">
+              <h3>{{ featuredItem.name }}</h3>
+              <p>{{ featuredItem.area?.label ?? '区域未标注' }} · {{ statusLabel(featuredItem.status) }}</p>
+            </div>
+            <q-btn unelevated no-caps class="list-item-action" :label="featuredItem.status === 'OPEN' ? '认领' : '查看'"
+              :aria-label="'详情：' + featuredItem.name" aria-haspopup="dialog" @click="openPreview(featuredItem)" />
+          </GlassSurface>
+        </article>
+        <section v-if="recentItems.length" class="recent-items" aria-label="最近拾获">
+          <h2>最近拾获</h2>
+          <article v-for="item in recentItems" :id="'item-' + item.id" :key="item.id" class="item-row recent-item" :class="{ 'item-selected': feed.selectedId === item.id }">
+            <div class="recent-photo"><ItemPhoto :src="item.coverUrl" :alt="item.name" /></div>
+            <div class="list-item-copy">
+              <h3>{{ item.name }}</h3><p>{{ item.area?.label ?? '区域未标注' }} · {{ statusLabel(item.status) }}</p>
+            </div>
+            <q-btn unelevated no-caps class="list-item-action" :label="item.status === 'OPEN' ? '认领' : '查看'"
+              :aria-label="'详情：' + item.name" aria-haspopup="dialog" @click="openPreview(item)" />
+          </article>
+        </section>
+      </div>
+      <IosGroup v-else-if="displayedItems.length" class="item-list">
+        <article v-for="item in displayedItems" :id="'item-' + item.id" :key="item.id" class="item-row"
+          :class="{ 'item-selected': feed.selectedId === item.id }">
+          <div class="item-row-heading">
+            <h3>{{ item.name }}</h3>
+            <ItemStatus :status="item.status" />
           </div>
-          <q-btn unelevated no-caps class="list-item-action" :label="featuredItem.status === 'OPEN' ? '认领' : '查看'"
-            :aria-label="'详情：' + featuredItem.name" aria-haspopup="dialog" @click="openPreview(featuredItem)" />
-        </GlassSurface>
-      </article>
-      <section v-if="recentItems.length" class="recent-items" aria-label="最近拾获">
-        <h2>最近拾获</h2>
-        <article v-for="item in recentItems" :id="'item-' + item.id" :key="item.id" class="item-row recent-item" :class="{ 'item-selected': feed.selectedId === item.id }">
-          <div class="recent-photo"><ItemPhoto :src="item.coverUrl" :alt="item.name" /></div>
-          <div class="list-item-copy">
-            <h3>{{ item.name }}</h3><p>{{ item.area?.label ?? '区域未标注' }} · {{ statusLabel(item.status) }}</p>
+          <button v-if="mapMode && item.area" type="button" class="item-row-place item-row-map-link"
+            :aria-label="'在地图上查看' + item.area.label" @click="showOnMap(item.id)">
+            <q-icon name="place" class="ios-small-icon" aria-hidden="true" /><span>{{ item.area.label }}</span>
+          </button>
+          <div v-else class="item-row-place">
+            <q-icon name="place" class="ios-small-icon" aria-hidden="true" /><span>{{ item.area?.label ?? '区域未标注' }}</span>
           </div>
-          <q-btn unelevated no-caps class="list-item-action" :label="item.status === 'OPEN' ? '认领' : '查看'"
+          <q-btn flat no-caps color="primary" label="详情" icon-right="chevron_right" class="item-row-details"
             :aria-label="'详情：' + item.name" aria-haspopup="dialog" @click="openPreview(item)" />
         </article>
-      </section>
+      </IosGroup>
+      <IosEmptyState v-else-if="feed.hasSnapshot && !feed.error" title="暂无拾获物"
+        :description="feed.filters.q || feed.filters.areaId || (!mapMode && browse.status !== 'all') ? '当前没有符合条件的拾获物。' : '暂时没有拾获物。'">
+        <q-btn outline color="primary" label="登记寻物" :to="{ name: 'report-new' }" />
+      </IosEmptyState>
+      <ListLoading v-if="!feed.hasSnapshot && !feed.error" label="正在加载拾获物" />
+      <IosEmptyState v-else-if="feed.error && !feed.hasSnapshot" error icon="error" title="加载失败" :description="feed.error">
+        <q-btn outline color="primary" label="重试" @click="feed.retry(pageSize)" />
+      </IosEmptyState>
+      <nav v-if="displayedItems.length && (currentPage > 1 || hasNextPage || feed.nextCursor)" class="feed-pagination" aria-label="拾获物分页">
+        <q-btn outline no-caps color="primary" icon="chevron_left" label="上一页"
+          :disable="currentPage === 1 || feed.loading || !feed.loaded" @click="turnPage(currentPage - 1)" />
+        <span class="feed-page-number" aria-live="polite">第 {{ currentPage }} 页<span v-if="lastPage"> / 共 {{ lastPage }} 页</span></span>
+        <q-btn outline no-caps color="primary" icon-right="chevron_right" label="下一页"
+          :disable="!hasNextPage || feed.loading || !feed.loaded" @click="turnPage(currentPage + 1)" />
+      </nav>
     </div>
-    <IosGroup v-else-if="displayedItems.length" class="item-list">
-      <article v-for="item in displayedItems" :id="'item-' + item.id" :key="item.id" class="item-row"
-        :class="{ 'item-selected': feed.selectedId === item.id }">
-        <div class="item-row-heading">
-          <h3>{{ item.name }}</h3>
-          <ItemStatus :status="item.status" />
-        </div>
-        <button v-if="mapMode && item.area" type="button" class="item-row-place item-row-map-link"
-          :aria-label="'在地图上查看' + item.area.label" @click="showOnMap(item.id)">
-          <q-icon name="place" class="ios-small-icon" aria-hidden="true" /><span>{{ item.area.label }}</span>
-        </button>
-        <div v-else class="item-row-place">
-          <q-icon name="place" class="ios-small-icon" aria-hidden="true" /><span>{{ item.area?.label ?? '区域未标注' }}</span>
-        </div>
-        <q-btn flat no-caps color="primary" label="详情" icon-right="chevron_right" class="item-row-details"
-          :aria-label="'详情：' + item.name" aria-haspopup="dialog" @click="openPreview(item)" />
-      </article>
-    </IosGroup>
-    <IosEmptyState v-else-if="feed.loaded && !feed.loading && !feed.error" title="暂无拾获物"
-      :description="feed.filters.q || feed.filters.areaId || (!mapMode && browse.status !== 'all') ? '当前没有符合条件的拾获物。' : '暂时没有拾获物。'">
-      <q-btn outline color="primary" label="登记寻物" :to="{ name: 'report-new' }" />
-    </IosEmptyState>
-    <ListLoading v-if="!displayedItems.length && (feed.loading || (!feed.loaded && !feed.error))" label="正在加载拾获物" />
-    <IosEmptyState v-else-if="feed.error" error icon="error" title="加载失败" :description="feed.error">
-      <q-btn outline color="primary" label="重试" @click="feed.load(!!feed.nextCursor, pageLimit)" />
-    </IosEmptyState>
-    <nav v-if="displayedItems.length && (currentPage > 1 || hasNextPage || feed.nextCursor)" class="feed-pagination" aria-label="拾获物分页">
-      <q-btn outline no-caps color="primary" icon="chevron_left" label="上一页"
-        :disable="currentPage === 1" @click="turnPage(currentPage - 1)" />
-      <span class="feed-page-number" aria-live="polite">第 {{ currentPage }} 页<span v-if="lastPage"> / 共 {{ lastPage }} 页</span></span>
-      <q-btn outline no-caps color="primary" icon-right="chevron_right" label="下一页"
-        :disable="!hasNextPage" @click="turnPage(currentPage + 1)" />
-    </nav>
     <q-btn v-if="mapMode" unelevated color="primary" class="publish-fab" icon="add" label="我捡到了" to="/items/new" />
     <ItemPreviewDialog v-model="previewOpen" :item="previewItem" @open-full="feed.selectedId = $event" />
   </section>
@@ -325,6 +320,7 @@ function statusLabel(status: ItemCard['status']) {
 
 <style scoped>
 .items-feed { display: grid; align-content: start; gap: var(--ios-space-3); container-type: inline-size; }
+.feed-results { display: grid; gap: inherit; min-width: 0; }
 .items-feed .ios-page-heading { margin: 0; }
 .items-search-card { display: grid; gap: var(--ios-space-2); }
 .items-search-card .feed-tools { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
@@ -382,13 +378,12 @@ function statusLabel(status: ItemCard['status']) {
 .glass-feed .feed-search .q-btn { border-radius: 22px; background: #1d1d1f !important; font-size: 14px; }
 .glass-feed .items-search-card .feed-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .glass-feed .feed-tools .q-btn { color: var(--glass-accent) !important; font-size: 14px; }
-.feed-view-glass { --glass-radius: 24px; display: flex; gap: 4px; padding: 4px; }
-.feed-view-glass .q-btn { flex: 1 1 0; min-height: 40px; border-radius: 20px; font-size: 14px; font-weight: 700; color: var(--glass-ink); }
-.feed-view-glass .q-btn[aria-pressed='true'] { background: #fff; }
+.feed-view-glass { --glass-radius: 24px; padding: 4px; }
+.feed-view-glass .q-btn { min-height: 40px; border-radius: 20px; font-size: 14px; font-weight: 700; color: var(--glass-ink); }
+.feed-view-glass .q-btn[aria-pressed='true'] { color: var(--glass-accent); }
 .feed-filter-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-.glass-feed .feed-filters { gap: 8px; flex-wrap: nowrap; }
 .glass-feed .feed-filters .q-btn { min-height: 44px; padding-inline: 16px; border-radius: 22px; font-size: 14px; font-weight: 600; color: var(--glass-ink); background: rgb(255 255 255 / 60%); white-space: nowrap; }
-.glass-feed .feed-filters .q-btn[aria-pressed='true'] { background: #1d1d1f; color: #fff; }
+.glass-feed .feed-filters .q-btn[aria-pressed='true'] { background: transparent; color: var(--glass-accent); }
 .feed-area { flex: 0 1 auto; min-width: 0; max-width: 100%; margin-inline-start: auto; }
 .feed-area :deep(.area-trigger) { color: var(--glass-accent) !important; padding-inline: 0; font-size: 14px; min-height: 44px; }
 .feed-area :deep(.area-trigger.q-btn--outline::before) { border: 0; }
@@ -423,7 +418,7 @@ function statusLabel(status: ItemCard['status']) {
   .featured-item { height: 340px; position: sticky; top: calc(var(--header-height) + 18px); }
 }
 @container (max-width: 355px) {
-  .glass-feed .feed-filters { gap: 5px; }
+  .glass-feed .feed-filters { --segment-gap: 5px; }
   .glass-feed .feed-filters .q-btn { padding-inline: 12px; }
   .feed-area :deep(.area-trigger) { font-size: 13px; }
   .feed-area :deep(.area-trigger .q-icon.on-right) { display: none; }

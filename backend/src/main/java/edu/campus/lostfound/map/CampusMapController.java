@@ -50,7 +50,7 @@ class CampusMapController {
                     AND (CAST(:pattern AS text) IS NULL OR concat_ws(' ', i.name, i.description, a.label, c.label,
                          array_to_string(i.public_tags, ' ')) ILIKE :pattern)
                   UNION ALL
-                  SELECT n.id, 'lost', n.title, n.description, r.map_latitude, r.map_longitude, NULL::uuid,
+                  SELECT n.id, 'lost', n.title, n.description, r.map_latitude, r.map_longitude, r.photo_media_id,
                       r.category_id, n.published_at, a.label, u.nickname, r.public_tags,
                       (r.lost_start_at AT TIME ZONE 'Asia/Shanghai')::date,
                       (r.lost_end_at AT TIME ZONE 'Asia/Shanghai')::date

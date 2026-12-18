@@ -51,8 +51,14 @@ const server = http.createServer((req, res) => {
     await page.addInitScript(() => {
       const start = document.startViewTransition?.bind(document)
       window.itemTransitions = 0
+      window.pageTransitions = 0
+      window.pageAnimations = 0
+      document.addEventListener('animationstart', event => {
+        if (event.animationName === 'route-page-in') window.pageAnimations++
+      })
       if (start) document.startViewTransition = update => {
-        window.itemTransitions++
+        if (document.documentElement.classList.contains('item-view-transition')) window.itemTransitions++
+        if (document.documentElement.classList.contains('page-view-transition')) window.pageTransitions++
         return start(update)
       }
     })
@@ -70,6 +76,28 @@ const server = http.createServer((req, res) => {
       const endpoint = new URL(request.url()).pathname
       if (endpoint === '/api/v1/assistant/chat/stream') {
         const body = request.postDataBuffer().toString('utf8')
+        if (body.includes('filename="supplement.png"')) {
+          assert.ok(body.includes('"skill":"auto"') && body.includes('继续完善发布确认卡'), 'Photo-only follow-up must continue the publication')
+          const reply = { answer: '已补全发布草稿。', results: [{ type: 'publish', data: {
+            name: '另一件蓝色笔记本', description: '蓝色封皮，长方形。', pickupPlace: '图书馆服务台',
+            contactLabel: '请站内联系发布者', categoryId: 4, areaId: 2, publicTags: ['蓝色'],
+          }}] }
+          return route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'done', reply }) + '\n' })
+        }
+        if (body.includes('我还想发布另一件物品')) {
+          const reply = { answer: '请上传物品照片。', results: [{ type: 'publish', data: {
+            name: '待补充照片的物品', categoryId: 4, areaId: 2, pickupPlace: '图书馆服务台',
+          }}] }
+          return route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'done', reply }) + '\n' })
+        }
+        if (body.includes('把刚才的照片发布')) {
+          assert.ok(!body.includes('filename="sample.png"'), 'Previous photo should be reused locally for confirmation')
+          const reply = { answer: '已准备拾获发布草稿，请核对位置。', results: [{ type: 'publish', data: {
+            name: '蓝色笔记本', description: '蓝色封皮的笔记本，图书馆拾获。', pickupPlace: '图书馆服务台',
+            contactLabel: '请站内联系发布者', categoryId: 4, areaId: 2, publicTags: ['蓝色'], usePreviousPhoto: true,
+          }}] }
+          return route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'queued' }) + '\n' + JSON.stringify({ type: 'done', reply }) + '\n' })
+        }
         if (body.includes('filename="sample.png"')) {
           assert.ok(body.includes('"skill":"describe"'), 'Photo-only messages must request the editable description')
           assert.ok(body.includes('请根据照片生成拾获描述'), 'Expected a prompt with the photo')
@@ -88,11 +116,18 @@ const server = http.createServer((req, res) => {
       let data = []
       if (endpoint === '/api/v1/me') data = { profile: { id: 'test', nickname: '测试', email: 'test@example.com', avatarUrl: null },
         csrfToken: 'fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }
-      else if (endpoint === '/api/v1/items') data = { items: [item], nextCursor: null }
+      else if (endpoint === '/api/v1/items' && request.method() === 'GET') data = { items: [item], nextCursor: null }
       else if (endpoint === '/api/v1/items/' + item.id) data = item
       else if (endpoint.endsWith('/comments')) data = { items: [], nextCursor: null }
       else if (endpoint === '/api/v1/catalog/categories') data = [{ id: 4, label: '书籍' }]
       else if (endpoint === '/api/v1/catalog/areas') data = [{ id: 2, label: '图书馆', latitude: 27.9, longitude: 120.7 }]
+      else if (endpoint === '/api/v1/media' && request.method() === 'POST') {
+        assert.ok(request.postDataBuffer().toString('utf8').includes('filename="sample.png"'))
+        data = { assetId: 'photo-1' }
+      } else if (endpoint === '/api/v1/items' && request.method() === 'POST') {
+        writes.push({ body: request.postDataJSON(), key: request.headers()['idempotency-key'] })
+        data = { id: 'published-1', version: '1', status: 'OPEN' }
+      }
       else if (endpoint === '/api/v1/me/reports' && request.method() === 'POST') {
         writes.push({ body: request.postDataJSON(), key: request.headers()['idempotency-key'] })
         data = { id: 'report-1', version: '1', status: 'OPEN' }
@@ -179,7 +214,51 @@ const server = http.createServer((req, res) => {
     const photoDraft = panel.getByRole('textbox', { name: '图片描述草稿' })
     await photoDraft.waitFor()
     assert.equal(await photoDraft.inputValue(), '蓝色封皮的笔记本')
-    console.log('PASS: registration confirmation, mobile and desktop detail navigation, photo-only upload and editable description')
+    await panel.getByRole('textbox', { name: '聊天消息' }).fill('把刚才的照片发布，图书馆拾获并放在服务台')
+    await panel.getByRole('button', { name: '发送', exact: true }).click()
+    const publishCard = panel.locator('form.business-card').filter({ hasText: '拾获物发布确认' })
+    await publishCard.getByRole('img', { name: '待发布照片预览' }).waitFor()
+    await publishCard.getByText(/已按所选区域中心预填/).waitFor()
+    assert.equal(await publishCard.getByLabel('物品名称').inputValue(), '蓝色笔记本')
+    assert.match(await publishCard.getByLabel('公开描述').inputValue(), /蓝色封皮/)
+    assert.equal(await publishCard.getByLabel('联系说明').inputValue(), '请站内联系发布者')
+    assert.equal(writes.length, 1, 'Publish draft must not write automatically')
+    await publishCard.getByRole('button', { name: '确认发布' }).click()
+    await publishCard.getByText('拾获物发布成功').waitFor()
+    assert.equal(writes.length, 2)
+    assert.equal(writes[1].body.coverMediaId, 'photo-1')
+    assert.equal(writes[1].body.latitude, 27.9)
+    assert.equal(writes[1].body.longitude, 120.7)
+    await panel.getByRole('textbox', { name: '聊天消息' }).fill('我还想发布另一件物品，图书馆服务台领取')
+    await panel.getByRole('button', { name: '发送', exact: true }).click()
+    const incomplete = panel.locator('form.business-card').filter({ hasText: '拾获物发布确认' }).last()
+    await incomplete.getByLabel('物品名称').waitFor()
+    assert.equal(await incomplete.getByLabel('物品名称').inputValue(), '待补充照片的物品')
+    await panel.locator('input[type=file][hidden]').setInputFiles({
+      name: 'supplement.png', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aSuoAAAAASUVORK5CYII=', 'base64'),
+    })
+    await panel.getByRole('button', { name: '发送', exact: true }).click()
+    await panel.getByText('已生成补充照片后的新版发布草稿。').waitFor()
+    const completedDraft = panel.locator('form.business-card').filter({ hasText: '拾获物发布确认' }).last()
+    await completedDraft.getByRole('img', { name: '待发布照片预览' }).waitFor()
+    assert.equal(await completedDraft.getByLabel('物品名称').inputValue(), '另一件蓝色笔记本')
+    assert.equal(writes.length, 2, 'Photo supplement must not publish automatically')
+    await panel.getByRole('button', { name: '收起', exact: true }).click()
+    const pageBefore = await page.evaluate(() => window.pageAnimations)
+    const snapshotsBefore = await page.evaluate(() => window.pageTransitions)
+    await page.locator('nav a[href="/notices"]').click()
+    await page.getByRole('heading', { name: '寻物启事', exact: true }).waitFor()
+    await page.waitForFunction(before => window.pageAnimations === before + 1, pageBefore)
+    assert.equal(await page.evaluate(() => window.pageTransitions), snapshotsBefore, 'Ordinary navigation must animate the live page')
+    assert.equal(await page.locator('.notice-page').evaluate(el => getComputedStyle(el).opacity), '1', 'Keep the glass backdrop fully opaque during animation')
+    await page.waitForFunction(() => !document.querySelector('.route-page-enter-active'))
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const reducedBefore = await page.evaluate(() => window.pageAnimations)
+    await page.locator('nav a[href="/map"]').click()
+    await page.getByRole('heading', { name: '校园失物招领地图', exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => window.pageAnimations), reducedBefore, 'Reduced motion must skip navigation animations')
+    console.log('PASS: registration confirmation, mobile and desktop detail navigation, photo-only upload, editable description, reused-photo publication')
   } finally {
     await browser.close()
     server.close()

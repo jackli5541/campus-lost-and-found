@@ -1,0 +1,36 @@
+/* Apply continuous curvature to the existing corner radii, including surface
+   highlights, field outlines and native dialogs. Squircle corners approach
+   each straight edge with zero curvature, like iOS continuous corners. */
+:where(*) {
+  corner-shape: squircle;
+}
+
+/* True circles have constant curvature; preserve circular indicators, avatars,
+   map markers, tag holes and round icon buttons. */
+:where(
+  .q-btn--round,
+  .q-avatar,
+  .q-avatar img,
+  .avatar,
+  .hero-icon,
+  .assistant-nav,
+  .assistant-icon-button,
+  .send-button,
+  .assistant-marker,
+  .chat-thinking > span:not(.thinking-label),
+  .recording-status span,
+  .amap-area-marker,
+  .legend-dot,
+  .tag-wall-hole,
+  [style*="border-radius: 50%"]
+) {
+  corner-shape: round;
+}
+
+*::before, *::after {
+  corner-shape: inherit;
+}
+
+:where(.item-tag)::before {
+  corner-shape: round;
+}

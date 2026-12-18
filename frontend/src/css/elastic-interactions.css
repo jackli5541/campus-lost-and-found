@@ -1,0 +1,78 @@
+/* Press feedback uses the independent scale property so existing transforms,
+   shared-element transitions and layout remain intact. */
+:root {
+  --press-spring: cubic-bezier(.22, 1.65, .36, 1);
+  --selection-spring: cubic-bezier(.22, 1.28, .36, 1);
+}
+:is(button, .q-btn, .button, .q-tab, .q-chip--clickable, [role='button']):not(.tag-wall-item, .amap-area-marker, .q-item) {
+  --press-scale: .94;
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease,
+    box-shadow 180ms ease, scale 380ms var(--press-spring);
+}
+
+/* Larger tappable surfaces use a quieter response. */
+:is(.q-item--clickable, .notice-tile, .report-link, .match-list a):not(.tag-wall-item) {
+  --press-scale: .985;
+  transition: background-color 180ms ease, color 180ms ease, box-shadow 180ms ease,
+    scale 340ms var(--press-spring);
+}
+:is(.upload-zone, .assistant-suggestion, .skill-option, .area-picker-option):not(.tag-wall-item) {
+  --press-scale: .975;
+}
+
+:is(button, .q-btn, .button, .q-tab, .q-chip--clickable, [role='button'],
+    .q-item--clickable, .notice-tile, .report-link, .match-list a):not(.tag-wall-item, .amap-area-marker):active:not(:disabled, .disabled, [aria-disabled='true'], .q-btn--loading) {
+  scale: var(--press-scale, .97);
+  transition-duration: 85ms;
+  transition-timing-function: ease-out;
+}
+
+/* The selected surface glides continuously between equal-width segments. */
+.elastic-segments[role='group'] {
+  --segment-count: 3;
+  --segment-gap: 8px;
+  --segment-inset: 0px;
+  --segment-radius: 22px;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(var(--segment-count), minmax(0, 1fr));
+  gap: var(--segment-gap);
+}
+.elastic-segments::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: var(--segment-inset) auto var(--segment-inset) var(--segment-inset);
+  width: calc((100% - 2 * var(--segment-inset) - (var(--segment-count) - 1) * var(--segment-gap)) / var(--segment-count));
+  border-radius: var(--segment-radius);
+  background: linear-gradient(155deg, #fff, #e2efff 55%, #f3f8ff);
+  box-shadow: inset 0 1px 1px #fff, 0 2px 6px rgb(29 29 31 / 12%);
+  transform: translateX(calc(var(--segment-index, 0) * (100% + var(--segment-gap))));
+  transition: transform 380ms var(--selection-spring), scale 330ms var(--press-spring);
+}
+.elastic-segments:has(> :nth-child(2)[aria-pressed='true']) { --segment-index: 1; }
+.elastic-segments:has(> :nth-child(3)[aria-pressed='true']) { --segment-index: 2; }
+.elastic-segments:has(> [aria-pressed='true']:active)::before { scale: 1.05 .93; }
+.elastic-segments > .q-btn { min-width: 0; z-index: 1; }
+
+.elastic-segments.feed-view-glass {
+  --segment-count: 2;
+  --segment-gap: 4px;
+  --segment-inset: 4px;
+  --segment-radius: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(button, .q-btn, .button, .q-tab, .q-chip--clickable, [role='button'],
+    .q-item--clickable, .notice-tile, .report-link, .match-list a):not(.tag-wall-item, .amap-area-marker) {
+    transition-duration: 0ms !important;
+  }
+  :is(button, .q-btn, .button, .q-tab, .q-chip--clickable, [role='button'],
+    .q-item--clickable, .notice-tile, .report-link, .match-list a):not(.tag-wall-item, .amap-area-marker):active {
+    scale: none !important;
+  }
+  .elastic-segments::before { transition: none; }
+  .elastic-segments:has(> [aria-pressed='true']:active)::before { scale: none; }
+}
+

@@ -22,16 +22,18 @@ import java.util.function.Consumer;
 @RequestMapping("/api/v1/assistant")
 class AssistantController {
     private final AssistantProvider provider;
+    private final AssistantAdmission admission;
     private final RouteAssistant routes;
     private final ItemDescriptionAssistant descriptions;
     private final AssistantAgent agent;
     private final ObjectMapper json;
     private final String speech;
 
-    AssistantController(AssistantProvider provider, RouteAssistant routes,
+    AssistantController(AssistantProvider provider, AssistantAdmission admission, RouteAssistant routes,
                         ItemDescriptionAssistant descriptions, AssistantAgent agent, ObjectMapper json,
                         @Value("${app.assistant.speech-model}") String speech) {
         this.provider = provider;
+        this.admission = admission;
         this.routes = routes;
         this.descriptions = descriptions;
         this.agent = agent;
@@ -45,9 +47,9 @@ class AssistantController {
 
     @PostMapping(path = "/descriptions", consumes = "multipart/form-data")
     ApiResponses.Success<Description> describe(@RequestParam MultipartFile file, @RequestParam boolean consent,
-                                                HttpServletRequest request) {
+                                                HttpServletRequest request, @AuthenticationPrincipal CurrentActor actor) {
         requireConsent(consent);
-        return ApiResponses.success(request, new Description(descriptions.describe(file)));
+        return ApiResponses.success(request, admission.execute(actor.userId(), () -> {}, () -> new Description(descriptions.describe(file))));
     }
 
     @PostMapping(path = "/chat", consumes = "multipart/form-data")
@@ -55,7 +57,7 @@ class AssistantController {
                                                      @RequestPart(value = "file", required = false) MultipartFile file,
                                                      HttpServletRequest request, @AuthenticationPrincipal CurrentActor actor) {
         requireConsent(input.consent());
-        return ApiResponses.success(request, agent.reply(input, file, actor.userId()));
+        return ApiResponses.success(request, admission.execute(actor.userId(), () -> {}, () -> agent.reply(input, file, actor.userId())));
     }
 
     @PostMapping(path = "/chat/stream", consumes = "multipart/form-data", produces = "application/x-ndjson")
@@ -79,8 +81,9 @@ class AssistantController {
         try {
             Map<String, Object> terminal;
             try {
-                var reply = agent.reply(input, file, actor.userId(), text -> write.accept(Map.of("type", "delta", "text", text)),
-                        names -> write.accept(Map.of("type", "tools", "names", names)));
+                var reply = admission.execute(actor.userId(), () -> write.accept(Map.of("type", "queued")),
+                        () -> agent.reply(input, file, actor.userId(), text -> write.accept(Map.of("type", "delta", "text", text)),
+                                names -> write.accept(Map.of("type", "tools", "names", names))));
                 terminal = Map.of("type", "done", "reply", reply);
             } catch (ApiFailure failure) {
                 terminal = Map.of("type", "error", "status", failure.status(), "code", failure.code(),
@@ -94,7 +97,7 @@ class AssistantController {
 
     @PostMapping(path = "/transcriptions", consumes = "multipart/form-data")
     ApiResponses.Success<Transcript> transcribe(@RequestParam MultipartFile file, @RequestParam boolean consent,
-                                               HttpServletRequest request) throws IOException {
+                                               HttpServletRequest request, @AuthenticationPrincipal CurrentActor actor) throws IOException {
         requireConsent(consent);
         if (file.isEmpty()) throw ApiFailure.validation("未检测到录音，请重录或手动输入");
         if (file.getSize() > 10L * 1024 * 1024) throw ApiFailure.validation("录音不能超过 10 MB");
@@ -106,7 +109,8 @@ class AssistantController {
             case "audio/wav", "audio/x-wav" -> "wav";
             default -> throw ApiFailure.validation("浏览器录音格式暂不支持，请使用文字");
         };
-        String transcript = provider.transcribe(speech, file.getBytes(), extension, type);
+        byte[] audio = file.getBytes();
+        String transcript = admission.execute(actor.userId(), () -> {}, () -> provider.transcribe(speech, audio, extension, type));
         if (transcript.isBlank() || transcript.length() > 3000) {
             throw new ApiFailure(422, "ASSISTANT_EMPTY", "未听清录音，请重录或手动输入");
         }
@@ -114,9 +118,9 @@ class AssistantController {
     }
 
     @PostMapping(path = "/routes", consumes = "application/json")
-    ApiResponses.Success<RouteAssistant.Draft> route(@RequestBody RouteInput input, HttpServletRequest request) {
+    ApiResponses.Success<RouteAssistant.Draft> route(@RequestBody RouteInput input, HttpServletRequest request, @AuthenticationPrincipal CurrentActor actor) {
         requireConsent(input.consent());
-        return ApiResponses.success(request, routes.analyze(input.text()));
+        return ApiResponses.success(request, admission.execute(actor.userId(), () -> {}, () -> routes.analyze(input.text())));
     }
 
     private static void requireConsent(boolean consent) {

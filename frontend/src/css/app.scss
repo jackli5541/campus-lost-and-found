@@ -268,6 +268,12 @@ html.item-view-transition::view-transition-new(*) {
 }
 html.item-view-transition::view-transition-old(root) { animation: none; opacity: 0; }
 html.item-view-transition::view-transition-new(root) { animation: none; opacity: 1; }
+
+/* A relative offset avoids promoting the entire glass page to a transformed layer. */
+.route-page-enter-active { position: relative; animation: route-page-in 180ms cubic-bezier(.22, .72, .24, 1); }
+html.item-view-transition .route-page-enter-active { animation: none; }
+@keyframes route-page-in { from { top: 5px; } to { top: 0; } }
 @media (prefers-reduced-motion: reduce) {
   html.item-view-transition::view-transition-group(*) { animation-duration: 1ms; }
+  .route-page-enter-active { animation: none; }
 }

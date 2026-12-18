@@ -5,6 +5,7 @@ export interface PublicNotice {
   id: string
   title: string
   description: string
+  photoUrl?: string | null
   category: Category
   area: Category
   latitude?: number | null

@@ -16,7 +16,7 @@ const deleteError = ref('')
 const deleting = ref(false)
 const selected = ref<OwnComment>()
 const confirmation = ref(false)
-const { entries, nextCursor, loading, failure, load, loadMore, retry } = useCursorPage(
+const { entries, nextCursor, loading, loaded, failure, load, loadMore, retry } = useCursorPage(
   cursor => auth.withSession(() => socialApi.ownComments(activeSearch.value, cursor)),
 )
 
@@ -74,7 +74,7 @@ onMounted(() => load())
         <q-btn unelevated color="primary" type="submit" label="搜索" :disabled="loading" />
       </div>
     </q-form>
-    <q-list v-if="entries.length" bordered separator class="card comments-list glass-surface">
+    <q-list v-if="entries.length" bordered separator class="card comments-list glass-surface refreshable-results" :aria-busy="loading" :inert="loading">
       <q-slide-item v-for="comment in entries" :key="comment.id" right-color="negative"
         @right="({ reset }) => { reset(); confirmDelete(comment) }">
         <template #right><q-icon name="delete_outline" class="q-mr-sm" />删除</template>
@@ -93,15 +93,15 @@ onMounted(() => load())
       </q-slide-item>
     </q-list>
 
-    <ListLoading v-if="loading" label="正在加载评论" />
-    <q-card v-else-if="!entries.length && !failure" flat bordered class="state-card glass-surface">
+    <ListLoading v-if="loading && !loaded" label="正在加载评论" />
+    <q-card v-else-if="!entries.length && !failure" flat bordered class="state-card glass-surface refreshable-results" :aria-busy="loading">
       <q-icon name="chat_bubble_outline" size="28px" color="primary" /><p>没有符合条件的评论。</p>
     </q-card>
     <q-banner v-if="failure" dense class="error-banner" role="alert">
       {{ failure }}
       <template #action><q-btn flat color="negative" label="重试" @click="retry" /></template>
     </q-banner>
-    <q-btn v-else-if="nextCursor && !loading" outline color="primary" class="list-more" label="加载更多评论" @click="loadMore" />
+    <q-btn v-else-if="nextCursor" outline color="primary" class="list-more" label="加载更多评论" :disable="loading" @click="loadMore" />
 
     <q-dialog v-model="confirmation" :persistent="deleting" aria-labelledby="delete-comment-heading">
       <q-card class="confirm-card glass-surface glass-surface--raised">

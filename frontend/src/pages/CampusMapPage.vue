@@ -18,6 +18,7 @@ const pointKey = (point: Point) => point.type + ':' + point.id
 const campusCenter: [number, number] = [120.7048, 27.9249]
 const points = ref<Point[]>([])
 const filter = ref<'all' | 'lost' | 'found'>('all')
+const presentedFilter = ref(filter.value)
 const category = ref<number | null>(null)
 const keyword = ref<string | null>('')
 const categories = ref<Category[]>([])
@@ -27,7 +28,7 @@ const locating = ref(false)
 const locationMessage = ref('')
 const locationError = ref(false)
 const categoryName = (id?: number | null) => categories.value.find(c => c.id === id)?.label || '未分类'
-const filtered = computed(() => points.value.filter(p => filter.value === 'all' || p.type === filter.value))
+const filtered = computed(() => points.value.filter(p => presentedFilter.value === 'all' || p.type === presentedFilter.value))
 const truncated = ref(false)
 const sorted = computed(() => [...filtered.value].sort((a,b) => sort.value === 'near' && currentLocation.value
   ? distanceMeters(currentLocation.value,a) - distanceMeters(currentLocation.value,b)
@@ -40,6 +41,7 @@ const detailLoading = ref(false)
 const detailFailure = ref('')
 const container = ref<HTMLDivElement>()
 const loading = ref(true)
+const hasSnapshot = ref(false)
 const failure = ref('')
 const ready = ref(false)
 const mapFailure = ref(false)
@@ -112,13 +114,18 @@ function refresh() {
   markers = [...locations.values()].map(same => {
     const first = same[0]!
     const mixed = same.some(p => p.type !== first.type)
+    const nearby = same.some(p => p.latitude !== first.latitude || p.longitude !== first.longitude)
     const button = document.createElement('button')
     button.type = 'button'
     button.textContent = same.length > 1 ? String(same.length) : first.type === 'lost' ? '失' : '拾'
     button.title = same.length > 1 ? same.length + ' 条信息' : first.title
-    button.setAttribute('aria-label', same.length > 1 ? `该位置有 ${same.length} 条失物招领信息` : first.title)
+    button.setAttribute('aria-label', same.length > 1 ? `该${nearby ? '区域' : '位置'}有 ${same.length} 条失物招领信息` : first.title)
     Object.assign(button.style, { color: 'white', background: mixed ? '#7652b3' : first.type === 'lost' ? '#c63842' : '#2078b7', border: '3px solid white', borderRadius: '50%', width: '40px', height: '40px', fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 3px 10px #0004' })
-    button.addEventListener('click', e => { e.stopPropagation(); openPoint(first, same) })
+    button.addEventListener('click', e => {
+      e.stopPropagation()
+      if (nearby && map && map.getZoom() < 16) { map.setZoomAndCenter(16, [first.longitude, first.latitude]); return }
+      openPoint(first, same)
+    })
     return new sdk.Marker({ position: [first.longitude, first.latitude], content: button, anchor: 'center', bubble: false })
   })
   if (markers.length) map.add(markers)
@@ -129,6 +136,7 @@ function scheduleLoad() {
   window.clearTimeout(loadTimer)
   ++viewRevision
   request?.abort()
+  loading.value = true
   loadTimer = window.setTimeout(() => void load(false), 250)
 }
 watch([keyword, category, filter], () => { closeDetails(); scheduleLoad() })
@@ -158,10 +166,12 @@ async function load(force = true) {
     if (disposed || revision !== viewRevision) return
     points.value = result.points.map(point => ({ ...point, lostPeriod: point.type === 'lost'
       ? lostDate(point.lostFromDate ?? null, point.lostToDate ?? null) : undefined }))
+    presentedFilter.value = filter.value
+    hasSnapshot.value = true
     truncated.value = result.truncated
     lastQuery = path
   } catch (e) {
-    if (!disposed && revision === viewRevision && !controller.signal.aborted) failure.value = errorMessage(e)
+    if (!disposed && revision === viewRevision && !controller.signal.aborted) failure.value = errorMessage(e) + (points.value.length ? '，当前仍显示上次标记。' : '')
   } finally {
     if (!disposed && revision === viewRevision) loading.value = false
   }
@@ -200,9 +210,10 @@ async function locateMe() {
 }
 
 onMounted(async () => {
+  void load(false)
   void itemApi.categories().then(value => { categories.value = value }).catch(() => {})
-  if (!key) { mapFailure.value = true; void load(); return }
-  timer = window.setTimeout(() => { if (!ready.value) { mapFailure.value = true; void load() } }, 12000)
+  if (!key) { mapFailure.value = true; return }
+  timer = window.setTimeout(() => { if (!ready.value) { mapFailure.value = true } }, 12000)
   try {
     Object.assign(window, { _AMapSecurityConfig: { serviceHost: window.location.origin + '/_AMapService' } })
     sdk = await AMapLoader.load({ key, version: '2.0' })
@@ -211,7 +222,7 @@ onMounted(async () => {
     map.on('complete', () => { window.clearTimeout(timer); ready.value = true; mapFailure.value = false; void load(false) })
     map.on('moveend', scheduleLoad)
     map.on('zoomend', scheduleLoad)
-  } catch { if (!disposed) { mapFailure.value = true; void load() } }
+  } catch { if (!disposed) mapFailure.value = true }
 })
 onBeforeUnmount(() => { disposed = true; ++detailRequest; ++viewRevision; request?.abort(); window.clearTimeout(timer); window.clearTimeout(loadTimer); map?.destroy() })
 </script>
@@ -228,12 +239,12 @@ onBeforeUnmount(() => { disposed = true; ++detailRequest; ++viewRevision; reques
       </q-input>
       <q-select v-model="category" outlined dense label="物品类别" :options="[{ id: null, label: '全部类别' }, ...categories]" option-value="id" option-label="label" emit-value map-options />
     </GlassSurface>
-    <div class="map-filters" role="group" aria-label="物品类型筛选">
-      <q-btn v-for="option in filterOptions" :key="option.value" :outline="filter !== option.value" :unelevated="filter === option.value" color="primary" :label="option.label" :aria-label="option.label" :aria-pressed="filter === option.value" @click="filter = option.value">
-        <q-badge class="filter-count" color="transparent">{{ counts[option.value] }}</q-badge>
+    <div class="map-filters elastic-segments" role="group" aria-label="物品类型筛选">
+      <q-btn v-for="option in filterOptions" :key="option.value" unelevated :ripple="false" :label="option.label" :aria-label="option.label" :aria-pressed="filter === option.value" @click="filter = option.value">
+        <q-badge class="filter-count" :class="{ 'filter-count-hidden': presentedFilter !== 'all' && presentedFilter !== option.value }" color="transparent">{{ counts[option.value] }}</q-badge>
       </q-btn>
     </div>
-    <div class="map-wrap">
+    <div class="map-wrap refreshable-results" :aria-busy="loading">
       <div ref="container" class="campus-map-canvas" aria-label="失物招领标记地图" />
       <div class="map-controls" aria-label="地图操作">
         <q-btn round unelevated class="glass-surface glass-surface--raised" text-color="primary" icon="my_location" aria-label="定位当前位置" title="定位当前位置" :disable="!ready" :loading="locating" @click="locateMe" />
@@ -248,16 +259,15 @@ onBeforeUnmount(() => { disposed = true; ++detailRequest; ++viewRevision; reques
       <GlassSurface raised class="map-legend"><span><i class="legend-dot lost" />遗失</span><span><i class="legend-dot found" />拾获</span><span><i class="legend-dot mixed" />多个物品</span></GlassSurface>
     </div>
     <p v-if="locationMessage" :role="locationError ? 'alert' : 'status'" :class="locationError ? 'error-banner' : 'muted'">{{ locationMessage }}</p>
-    <p v-if="mapFailure" role="alert" class="error-banner">地图暂不可用，仍可浏览下方已标记的公开信息。</p>
-    <p v-if="loading" role="status">正在加载标记…</p>
+    <p v-if="mapFailure" role="alert" class="error-banner">地图暂不可用，仍可浏览下方校园范围内已标记的公开信息。</p>
     <p v-if="truncated" role="status" class="muted">当前范围最多显示 200 条最新信息，请放大地图或缩小搜索条件查看更多。</p>
     <div v-if="failure" role="alert">{{ failure }} <q-btn flat label="重试" @click="load()" /></div>
     <div class="map-results-heading">
       <div><h2>{{ currentLocation ? '附近物品' : '地图物品' }}</h2><p class="muted">当前范围 {{ filtered.length }} 条公开信息</p></div>
-      <q-btn-toggle v-if="currentLocation" v-model="sort" no-caps unelevated toggle-color="primary" color="white" text-color="primary"
+      <q-btn-toggle v-if="currentLocation" v-model="sort" no-caps unelevated :ripple="false" toggle-color="primary" color="white" text-color="primary"
         :options="[{ label: '最近', value: 'near' }, { label: '最新', value: 'new' }]" />
     </div>
-    <p v-if="!loading && !failure && !filtered.length" class="muted">暂无符合筛选条件的公开信息。</p>
+    <p v-if="hasSnapshot && !failure && !filtered.length" class="muted">暂无符合筛选条件的公开信息。</p>
     <q-list v-if="filtered.length" bordered separator class="map-results glass-surface">
       <q-item v-for="p in sorted" :key="pointKey(p)" clickable @click="openPoint(p)">
         <q-item-section avatar>
@@ -317,12 +327,12 @@ onBeforeUnmount(() => { disposed = true; ++detailRequest; ++viewRevision; reques
 .map-heading h1 { font-size: clamp(25px, 5vw, 34px); font-weight: 700; }
 .map-heading p { font-size: .83rem; margin-top: 3px; }
 .map-search { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 8px; padding: 10px; --glass-radius: 24px; }
-.map-filters { display: flex; gap: 8px; flex-wrap: wrap; }
-.map-filters .q-btn { flex: 1; min-height: 44px; border-radius: 22px; background: rgb(255 255 255 / 60%); }
-.map-filters .q-btn[aria-pressed='true'] { background: #1d1d1f !important; color: #fff !important; }
+.map-filters .q-btn { min-height: 44px; border: 1px solid rgb(29 29 31 / 12%); border-radius: 22px; background: rgb(255 255 255 / 60%); color: var(--glass-ink); }
+.map-filters .q-btn[aria-pressed='true'] { background: transparent; color: var(--glass-accent); }
 .filter-count { margin-left: 3px; color: inherit; font-weight: 600; }
-.map-wrap { position: relative; }
-.campus-map-canvas { height: min(55vh, 570px); min-height: 320px; background: #eef2ed; border-radius: 26px; overflow: hidden; border: 1px solid rgb(255 255 255 / 82%); }
+.filter-count-hidden { visibility: hidden; }
+.map-wrap { position: relative; isolation: isolate; }
+.campus-map-canvas { position: relative; isolation: isolate; height: min(55vh, 570px); min-height: 320px; background: #eef2ed; border-radius: 26px; overflow: hidden; border: 1px solid rgb(255 255 255 / 82%); }
 .map-controls { position: absolute; right: 10px; top: 12px; display: grid; gap: 9px; z-index: 2; }
 .map-controls > .q-btn { --glass-radius: 22px; }
 .map-controls > .q-btn { min-width: 44px; min-height: 44px; }

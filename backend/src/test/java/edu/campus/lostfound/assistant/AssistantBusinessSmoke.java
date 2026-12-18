@@ -28,6 +28,11 @@ public class AssistantBusinessSmoke {
     private static class Model extends AssistantProvider {
         final ArrayDeque<JsonNode> replies = new ArrayDeque<>();
         boolean sawSearch;
+        int photoCalls;
+        @Override String chat(String model, String system, Object content, boolean structure) {
+            photoCalls++;
+            return "深蓝色封皮，长方形笔记本。";
+        }
         Model() { super(JSON, "", ""); }
         @Override JsonNode complete(String model, ArrayNode messages, List<Map<String, Object>> tools, Object choice) {
             JsonNode last = messages.get(messages.size() - 1);
@@ -45,7 +50,7 @@ public class AssistantBusinessSmoke {
         }
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         var model = new Model();
         var items = new AssistantItemLookupFixture();
         var reports = new AssistantReportLookupFixture();
@@ -73,6 +78,28 @@ public class AssistantBusinessSmoke {
         model.replies.add(JSON.valueToTree(Map.of("content", "请确认认领")));
         result = agent.reply(new AssistantAgent.Input(List.of(), "我想认领", "auto", null, true), null, ACTOR);
         check(result.results().getFirst().type().equals("claim"), "Claim confirmation missing");
+        var image = AssistantMultimodalSmoke.image();
+        var vision = new ItemDescriptionAssistant(model, "vision", "fake");
+        var publishing = new AssistantAgent(model, vision, null, JSON, items, reports, "fake");
+        model.replies.add(call("catalog2", "get_catalog", Map.of()));
+        model.replies.add(call("photo", "describe_item", Map.of()));
+        model.replies.add(call("publish", "prepare_found_item", Map.of(
+                "name", "蓝色笔记本", "categoryId", 4, "areaId", 2, "pickupPlace", "图书馆服务台",
+                "publicTags", List.of("蓝色", "长方形"))));
+        model.replies.add(JSON.valueToTree(Map.of("content", "请核对发布草稿")));
+        result = publishing.reply(new AssistantAgent.Input(List.of(), "帮我根据照片发布，图书馆捡到，放在服务台", "auto", null, true), image, ACTOR);
+        check(model.photoCalls == 1 && result.results().size() == 1, "Photo analysis must be merged into the publish card");
+        var draft = result.results().getFirst().data();
+        check(draft.path("description").asText().contains("深蓝色") && draft.path("categoryId").asInt() == 4, "Photo draft fields missing");
+        check(draft.path("contactLabel").asText().equals("请站内联系发布者"), "Default contact missing");
+
+        model.replies.add(call("publish2", "prepare_found_item", Map.of("name", "蓝色笔记本", "description", "用户已填写的书籍描述",
+                "categoryId", 999, "usePreviousPhoto", true)));
+        model.replies.add(JSON.valueToTree(Map.of("content", "请确认")));
+        result = publishing.reply(new AssistantAgent.Input(List.of(), "已有描述，直接使用", "auto", null, true), image, ACTOR);
+        check(model.photoCalls == 1 && result.results().getFirst().data().path("description").asText().equals("用户已填写的书籍描述"),
+                "Unrequested photo analysis or overwritten description");
+        check(!result.results().getFirst().data().has("categoryId"), "Invalid catalog ID must not be filled");
         System.out.println("PASS: chained tool calls, model result privacy, editable registration draft, actor-scoped reports, claim confirmation");
     }
 }

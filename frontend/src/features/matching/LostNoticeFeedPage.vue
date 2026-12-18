@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import ItemPhoto from '../../components/ItemPhoto.vue'
 import { useCursorPage } from '../../composables/useCursorPage'
 import { itemApi, type Area, type Category } from '../../services/items'
 import { errorMessage } from '../../services/api'
@@ -11,7 +12,7 @@ const applied = reactive<NoticeFilters>({ ...filters })
 const categories = ref<Category[]>([])
 const areas = ref<Area[]>([])
 const catalogError = ref('')
-const { entries, nextCursor, loading, failure, load, loadMore, retry } = useCursorPage(cursor => noticeApi.list(applied, cursor))
+const { entries, nextCursor, loading, loaded, failure, load, loadMore, retry } = useCursorPage(cursor => noticeApi.list(applied, cursor))
 async function loadCatalog() {
   catalogError.value = ''
   try { [categories.value, areas.value] = await Promise.all([itemApi.categories(), itemApi.areas()]) }
@@ -46,10 +47,11 @@ onMounted(() => { void loadCatalog(); void load() })
       <button type="button" class="button secondary" :disabled="loading" @click="reset">重置</button>
       <p v-if="catalogError" role="alert" class="notice-error">{{ catalogError }} <button type="button" class="link-button" @click="loadCatalog">重试筛选项</button></p>
     </form>
-    <div class="notice-grid">
+    <div class="notice-grid refreshable-results" :aria-busy="loading && loaded">
       <RouterLink v-for="notice in entries" :key="notice.id" :to="{ name: 'notice-detail', params: { id: notice.id } }" class="card notice-tile glass-surface">
         <div class="notice-tile-top"><span class="notice-marker"><q-icon name="find_in_page" size="23px" /></span><span class="notice-status">寻找中</span></div>
         <h2>{{ notice.title }}</h2>
+        <ItemPhoto v-if="notice.photoUrl" :src="notice.photoUrl" :alt="notice.title + '的照片'" class="notice-tile-photo" />
         <p class="notice-summary">{{ notice.description }}</p>
         <div class="notice-meta"><q-icon name="location_on" size="17px" />{{ notice.area.label }}</div>
         <div class="notice-meta"><q-icon name="event" size="17px" />{{ lostDate(notice.lostFromDate, notice.lostToDate) }}</div>
@@ -57,14 +59,14 @@ onMounted(() => { void loadCatalog(); void load() })
         <div class="notice-tile-footer"><span>{{ notice.publisher.nickname }}</span><span>查看启事 <q-icon name="arrow_forward" size="15px" /></span></div>
       </RouterLink>
     </div>
-    <p v-if="loading" class="card state-card glass-surface" role="status">正在加载寻物启事…</p>
+    <p v-if="loading && !loaded" class="card state-card glass-surface" role="status">正在加载寻物启事…</p>
     <div v-if="failure" class="card state-card glass-surface"><p role="alert">{{ failure }}</p><button type="button" class="button secondary" @click="retry">重试</button></div>
-    <div v-if="!loading && !failure && !entries.length" class="card notice-empty glass-surface">
+    <div v-if="loaded && !failure && !entries.length" class="card notice-empty glass-surface">
       <q-icon name="inventory_2" size="48px" /><h2>暂未找到寻物启事</h2>
       <p>试试其他搜索词，或者发布自己的寻物启事。</p>
       <button type="button" class="button secondary" @click="reset">查看全部</button>
     </div>
-    <button v-if="nextCursor && !loading" type="button" class="button secondary notice-more" @click="loadMore">加载更多</button>
+    <button v-if="nextCursor && !failure" type="button" class="button secondary notice-more" :disabled="loading" @click="loadMore">{{ loading ? '加载中…' : '加载更多' }}</button>
   </section>
 </template>
 

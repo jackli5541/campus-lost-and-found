@@ -26,9 +26,9 @@ class ItemController {
 
     @GetMapping("/items")
     ApiResponses.Success<Page<Card>> feed(@RequestParam(required = false) String q,
-            @RequestParam(required = false) Integer areaId, @RequestParam(required = false) String cursor,
-            @RequestParam(defaultValue = "20") int limit, HttpServletRequest request) {
-        return ApiResponses.success(request, query.feed(q, areaId, cursor, limit));
+            @RequestParam(required = false) Integer areaId, @RequestParam(required = false) String status,
+            @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "20") int limit, HttpServletRequest request) {
+        return ApiResponses.success(request, query.feed(q, areaId, status, cursor, limit));
     }
 
     @GetMapping("/items/{id}")

@@ -7,39 +7,44 @@ export function useCursorPage<T extends { id: string }>(
   const entries = shallowRef<T[]>([])
   const nextCursor = ref<string | null>(null)
   const loading = ref(false)
+  const loaded = ref(false)
   const failure = ref('')
+  let requestId = 0
+  let failedCursor: string | undefined
 
   async function load(cursor?: string) {
-    if (loading.value) {
+    if (cursor && loading.value) {
       return
     }
+    const request = ++requestId
     loading.value = true
     failure.value = ''
-    if (!cursor) {
-      entries.value = []
-      nextCursor.value = null
-    }
+    failedCursor = cursor
     try {
       const result = await fetchPage(cursor)
-      const knownIds = new Set(entries.value.map(entry => entry.id))
-      entries.value = [...entries.value, ...result.items.filter(entry => !knownIds.has(entry.id))]
+      if (request !== requestId) return
+      const previous = cursor ? entries.value : []
+      const knownIds = new Set(previous.map(entry => entry.id))
+      entries.value = [...previous, ...result.items.filter(entry => !knownIds.has(entry.id))]
       nextCursor.value = result.nextCursor
+      loaded.value = true
     } catch (error) {
-      failure.value = errorMessage(error)
+      if (request !== requestId) return
+      failure.value = errorMessage(error) + (!cursor && entries.value.length ? '，当前仍显示上次结果。' : '')
     } finally {
-      loading.value = false
+      if (request === requestId) loading.value = false
     }
   }
 
   function loadMore() {
-    if (nextCursor.value) {
+    if (nextCursor.value && !loading.value && !failure.value) {
       return load(nextCursor.value)
     }
   }
 
   function retry() {
-    return nextCursor.value ? loadMore() : load()
+    return load(failedCursor)
   }
 
-  return { entries, nextCursor, loading, failure, load, loadMore, retry }
+  return { entries, nextCursor, loading, loaded, failure, load, loadMore, retry }
 }

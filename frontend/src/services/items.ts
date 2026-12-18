@@ -46,26 +46,48 @@ export interface ItemInput {
 }
 export interface Upload { assetId: string; expiresAt: string; previewUrl: string }
 export interface ItemPage<T> { items: T[]; nextCursor: string | null }
-export interface Filters { q: string; areaId: number | null }
+export interface Filters { q: string; areaId: number | null; status?: ItemStatus }
 interface Receipt { id: string; version: string; status: ItemStatus; detailHref: string }
 
 function query(filters: Filters, cursor?: string | null, limit?: number) {
   const parameters = new URLSearchParams()
   if (filters.q) parameters.set('q', filters.q)
+  if (filters.status) parameters.set('status', filters.status)
   if (filters.areaId !== null) parameters.set('areaId', String(filters.areaId))
   if (cursor) parameters.set('cursor', cursor)
   if (limit !== undefined) parameters.set('limit', String(limit))
   return parameters.size ? '?' + parameters.toString() : ''
 }
 
+// Share catalog requests across the map, feeds and forms. Failed requests are not cached.
+function cachedCatalog<T extends object>(path: string) {
+  let value: T[] | undefined
+  let expires = 0
+  let pending: Promise<T[]> | undefined
+  return async (): Promise<T[]> => {
+    if (!value || Date.now() >= expires) {
+      if (!pending) {
+        pending = api<T[]>(path).then(result => {
+          value = result
+          expires = Date.now() + 60_000
+          return result
+        }).finally(() => { pending = undefined })
+      }
+      const loaded = await pending
+      return loaded.map(entry => ({ ...entry }))
+    }
+    return value.map(entry => ({ ...entry }))
+  }
+}
+
 export const itemApi = {
-  list: (filters: Filters, cursor?: string | null, limit?: number) =>
-    api<ItemPage<ItemCard>>('/items' + query(filters, cursor, limit)),
+  list: (filters: Filters, cursor?: string | null, limit?: number, signal?: AbortSignal) =>
+    api<ItemPage<ItemCard>>('/items' + query(filters, cursor, limit), 'GET', undefined, undefined, undefined, { signal }),
   mine: (filters: Filters, cursor?: string | null) => api<ItemPage<ManagedItem>>('/me/items' + query(filters, cursor)),
   detail: (id: string) => api<ItemDetail>('/items/' + encodeURIComponent(id)),
   editor: (id: string) => api<ItemEditor>('/me/items/' + encodeURIComponent(id)),
-  categories: () => api<Category[]>('/catalog/categories'),
-  areas: () => api<Area[]>('/catalog/areas'),
+  categories: cachedCatalog<Category>('/catalog/categories'),
+  areas: cachedCatalog<Area>('/catalog/areas'),
   upload(file: File, csrf: string) {
     const form = new FormData()
     form.set('file', file)

@@ -21,8 +21,8 @@ export interface ChatTurn { user: string; assistant: string }
 export type BusinessResult =
   | { type: 'search'; data: ItemPage<ItemCard> }
   | { type: 'detail'; data: ItemDetail }
-  | { type: 'report'; data: Partial<ReportInput> & { noticeTitle?: string; noticeDescription?: string } }
-  | { type: 'publish'; data: Partial<ItemInput> }
+  | { type: 'report'; data: Partial<ReportInput> & { noticeTitle?: string; noticeDescription?: string; usePreviousPhoto?: boolean } }
+  | { type: 'publish'; data: Partial<ItemInput> & { usePreviousPhoto?: boolean } }
   | { type: 'reports'; data: CursorPage<LostReport> }
   | { type: 'matches'; data: CursorPage<MatchCandidate> }
   | { type: 'claim'; data: { item: ItemDetail; candidateId: string } }
@@ -30,10 +30,10 @@ export type BusinessResult =
   | { type: 'notice'; data: { reportId: string; title: string; description: string } }
 export type ChatToolResult = { type: 'description'; description: string } | { type: 'route'; draft: RouteDraft } | BusinessResult
 export interface ChatReply { answer: string; results: ChatToolResult[] }
-type ChatEvent = { type: 'delta'; text: string } | { type: 'tools'; names?: string[] }
+type ChatEvent = { type: 'queued' } | { type: 'delta'; text: string } | { type: 'tools'; names?: string[] }
   | { type: 'done'; reply: ChatReply } | { type: 'error'; status: number; code: string; message: string }
 
-async function readChat(response: Response, onText: (text: string) => void, onTools: (names: string[]) => void) {
+async function readChat(response: Response, onText: (text: string) => void, onTools: (names: string[]) => void, onQueued: () => void) {
   if (!response.body || !response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
     throw new ApiError(0, 'INVALID_RESPONSE', '未收到助手的流式响应，请检查后端版本')
   }
@@ -51,6 +51,7 @@ async function readChat(response: Response, onText: (text: string) => void, onTo
         if (!line.trim()) continue
         const event: ChatEvent = JSON.parse(line)
         switch (event.type) {
+          case 'queued': onQueued(); break
           case 'delta': onText(event.text); break
           case 'tools': onTools(event.names ?? []); break
           case 'done': return event.reply
@@ -78,24 +79,24 @@ function media(file: Blob, name: string) {
 
 export const assistantApi = {
   async chat(input: { history: ChatTurn[]; text: string; skill: AssistantSkill; page: string | null },
-    file: File | undefined, csrf: string, signal: AbortSignal, onText: (text: string) => void, onTools: (names: string[]) => void) {
+    file: File | undefined, csrf: string, signal: AbortSignal, onText: (text: string) => void, onTools: (names: string[]) => void, onQueued: () => void = () => {}) {
     const form = new FormData()
     form.set('turn', new Blob([JSON.stringify({ ...input, consent: true })], { type: 'application/json' }))
     if (file) form.set('file', file, file.name)
     const response = await apiResponse('/assistant/chat/stream', 'POST', form, csrf,
-      { Accept: 'application/x-ndjson, application/json' }, { signal, timeoutMs: 190_000 })
-    return readChat(response, onText, onTools)
+      { Accept: 'application/x-ndjson, application/json' }, { signal, timeoutMs: 315_000 })
+    return readChat(response, onText, onTools, onQueued)
   },
   describe(file: File, csrf: string, signal: AbortSignal) {
     return api<{ description: string }>('/assistant/descriptions', 'POST', media(file, file.name),
-      csrf, undefined, { signal, timeoutMs: 15_000 })
+      csrf, undefined, { signal, timeoutMs: 35_000 })
   },
   transcribe(audio: Blob, csrf: string, signal: AbortSignal) {
     return api<{ transcript: string }>('/assistant/transcriptions', 'POST', media(audio, 'clip'),
-      csrf, undefined, { signal, timeoutMs: 25_000 })
+      csrf, undefined, { signal, timeoutMs: 45_000 })
   },
   route(text: string, csrf: string, signal: AbortSignal) {
     return api<RouteDraft>('/assistant/routes', 'POST', { text, consent: true },
-      csrf, undefined, { signal, timeoutMs: 15_000 })
+      csrf, undefined, { signal, timeoutMs: 35_000 })
   },
 }

@@ -18,6 +18,7 @@ const area = { id: 2, label: '图书馆', latitude: 27.9, longitude: 120.7 }
 const report = { id: 'report-1', version: '1', status: 'OPEN', category, area, lostStartAt: null, lostEndAt: null,
   publicTags: ['黑色', '折叠式'], updatedAt: '2026-12-17T08:30:00+08:00' }
 const notice = { id: 'notice-1', title: '寻找黑色折叠伞', description: '图书馆附近遗失，请提供线索。',
+  photoUrl: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect width="200" height="120" fill="black"/></svg>'),
   category, area, latitude: 27.9243, longitude: 120.7046, lostFromDate: '2026-12-16', lostToDate: '2026-12-16', publicTags: report.publicTags,
   publisher: { id: 'owner', nickname: '失主同学' }, publishedAt: '2026-12-17T08:30:00+08:00' }
 let ownerNotice = null
@@ -42,9 +43,25 @@ async function mock(page, userId) {
       { id:'claimed-1', name:'已认领测试物品', status:'CLAIMED', latitude:27.925, longitude:120.706 },
       { id:'legacy-1', name:'旧版无坐标物品', status:'OPEN', area },
     ], nextCursor:null }
+    else if (endpoint === '/api/v1/map/points') {
+      for (const key of ['south', 'north', 'west', 'east']) assert.ok(url.searchParams.has(key), 'viewport required')
+      const all = [
+        { id:'found-1', type:'found', title:'测试拾获物', text:'拾获说明', categoryId:3, latitude:27.926, longitude:120.705, publishedAt:notice.publishedAt, href:'/items/found-1' },
+        { id:'found-2', type:'found', title:'同地拾获雨伞', text:'同一地点拾获说明', categoryId:3, latitude:notice.latitude, longitude:notice.longitude, publishedAt:notice.publishedAt, href:'/items/found-2' },
+        { ...notice, type:'lost', image:notice.photoUrl, text:notice.description, categoryId:3, area:area.label, publisher:notice.publisher.nickname, tags:notice.publicTags, href:'/notices/notice-1' },
+      ]
+      const q = url.searchParams.get('q')
+      const type = url.searchParams.get('type')
+      if (type === 'found') await new Promise(resolve => setTimeout(resolve, 600))
+      data = { points: all.filter(p => (!type || type === 'all' || type === p.type) && (!q || (p.title + p.text).includes(q))), truncated:false }
+    }
     else if (endpoint === '/api/v1/items/found-1') data = { id:'found-1', name:'测试拾获物', description:'拾获说明', status:'OPEN', category, area, publicTags:['蓝色'], pickupPlace:'图书馆服务台', foundStartAt:null, publishedAt:notice.publishedAt }
     else if (endpoint === '/api/v1/items/found-2') data = { id:'found-2', name:'同地拾获雨伞', description:'同一地点拾获说明', status:'OPEN', category, area, publicTags:[], pickupPlace:'服务台', publishedAt:notice.publishedAt }
-    else if (endpoint === '/api/v1/notices') { queries.push(url.searchParams); data = { items: [notice], nextCursor: null } }
+    else if (endpoint === '/api/v1/notices') {
+      queries.push(url.searchParams)
+      if (url.searchParams.get('q')) await new Promise(resolve => setTimeout(resolve, 600))
+      data = { items: [notice], nextCursor: null }
+    }
     else if (endpoint === '/api/v1/notices/notice-1') data = notice
     else if (endpoint === '/api/v1/me/conversations' && req.method() === 'POST') {
       contacts.push(req.postDataJSON()); data = { id: 'conversation-1' }
@@ -74,16 +91,21 @@ async function mock(page, userId) {
     await mock(visitor, 'helper')
     await visitor.goto(base + '/notices')
     await visitor.getByRole('link', { name: /寻找黑色折叠伞/ }).waitFor()
+    await visitor.locator('.notice-tile-photo .q-img__image--loaded').waitFor()
     await visitor.getByRole('textbox', { name: '搜索寻物启事' }).fill('黑色')
     await visitor.getByLabel('物品分类').selectOption('3')
     await visitor.getByLabel('校园区域').selectOption('2')
-    await Promise.all([
-      visitor.waitForResponse(response => new URL(response.url()).searchParams.get('q') === '黑色'),
-      visitor.getByRole('button', { name: '搜索', exact: true }).click(),
-    ])
+    const noticeResponse = visitor.waitForResponse(response => new URL(response.url()).searchParams.get('q') === '黑色')
+    const noticeCard = await visitor.locator('.notice-tile').elementHandle()
+    await visitor.getByRole('button', { name: '搜索', exact: true }).click()
+    await visitor.locator('.notice-grid[aria-busy="true"]').waitFor()
+    assert.equal(await noticeCard.evaluate(el => el.isConnected), true, 'notice list must remain mounted during filtering')
+    await noticeResponse
+    await visitor.locator('.notice-grid[aria-busy="false"]').waitFor()
     assert.ok(queries.some(q => q.get('q') === '黑色' && q.get('categoryId') === '3' && q.get('areaId') === '2'))
     await visitor.getByRole('link', { name: /寻找黑色折叠伞/ }).click()
     await visitor.getByRole('heading', { name: '寻找黑色折叠伞' }).waitFor()
+    await visitor.locator('.notice-detail-photo .q-img__image--loaded').waitFor()
     assert.equal(await visitor.getByText('绝不公开的核验线索').count(), 0)
     await visitor.getByRole('button', { name: '提供线索' }).click()
     await visitor.waitForURL('**/me/conversations/conversation-1')
@@ -112,10 +134,18 @@ async function mock(page, userId) {
     await details.getByRole('button', { name:'关闭标点详情' }).click()
     await details.waitFor({ state: 'hidden' })
     await visitor.getByRole('textbox', { name: '搜索物品、特征或区域' }).fill('黑色')
-    assert.equal(await visitor.locator('.q-item').filter({ hasText: '测试拾获物' }).count(), 0)
+    await visitor.locator('.q-item').filter({ hasText: '测试拾获物' }).waitFor({ state:'hidden' })
     await visitor.getByRole('textbox', { name: '搜索物品、特征或区域' }).clear()
     await visitor.getByRole('button', { name: '遗失', exact: true }).click()
-    assert.equal(await visitor.locator('.q-item').filter({ hasText: '测试拾获物' }).count(), 0)
+    await visitor.locator('.q-item').filter({ hasText: '测试拾获物' }).waitFor({ state:'hidden' })
+    await visitor.locator('.map-wrap[aria-busy="false"]').waitFor()
+    await visitor.getByRole('button', { name: '拾获', exact: true }).click()
+    await visitor.locator('.map-wrap[aria-busy="true"]').waitFor()
+    assert.ok(await visitor.locator('.map-results').getByText(notice.title).isVisible(), 'keep current map results during a type change')
+    await visitor.locator('.map-wrap[aria-busy="false"]').waitFor()
+    await visitor.locator('.map-results').getByText('测试拾获物', { exact: true }).waitFor()
+    await visitor.getByRole('button', { name: '遗失', exact: true }).click()
+    await visitor.locator('.map-wrap[aria-busy="false"]').waitFor()
     await visitor.getByRole('button', { name:notice.title, exact:true }).click()
     await details.getByRole('heading', { name: notice.title }).waitFor()
     await details.getByText('黑色', { exact: true }).waitFor()

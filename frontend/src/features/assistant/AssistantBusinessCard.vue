@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import CampusPointPicker from '../item-browse/CampusPointPicker.vue'
 import { RouterLink } from 'vue-router'
 import { errorMessage } from '../../services/api'
@@ -34,12 +34,19 @@ const longitude = ref<number | null>(null)
 const name = ref(text('name'))
 const description = ref(text('description'))
 const pickupPlace = ref(text('pickupPlace'))
-const contactLabel = ref(text('contactLabel'))
+const contactLabel = ref(text('contactLabel') || '请站内联系发布者')
 const tags = ref(Array.isArray(initial.publicTags) ? initial.publicTags.filter(v => typeof v === 'string').join('，') : '')
 const start = ref(date(isReport.value ? 'lostStartAt' : 'foundStartAt'))
 const end = ref(date(isReport.value ? 'lostEndAt' : 'foundEndAt'))
 const privateProof = ref('')
 const photo = shallowRef(props.initialPhoto)
+const photoPreview = ref('')
+const suggestedLocation = ref(false)
+watch(photo, (file) => {
+  if (photoPreview.value) URL.revokeObjectURL(photoPreview.value)
+  photoPreview.value = file ? URL.createObjectURL(file) : ''
+}, { immediate: true })
+onBeforeUnmount(() => { if (photoPreview.value) URL.revokeObjectURL(photoPreview.value) })
 const categories = ref<Category[]>([])
 const areas = ref<Area[]>([])
 const loading = ref(false)
@@ -56,7 +63,15 @@ async function catalog() {
   try {
     ;[categories.value, areas.value] = await Promise.all([itemApi.categories(), itemApi.areas()])
     if (!categories.value.some(x => x.id === categoryId.value)) categoryId.value = null
-    if (!areas.value.some(x => x.id === areaId.value)) areaId.value = null
+    const suggested = areas.value.find(x => x.id === areaId.value)
+    if (!suggested) areaId.value = null
+    else if (!isReport.value && latitude.value === null && longitude.value === null) {
+      if (Number.isFinite(suggested.latitude) && Number.isFinite(suggested.longitude)) {
+        latitude.value = suggested.latitude
+        longitude.value = suggested.longitude
+        suggestedLocation.value = true
+      }
+    }
   } catch (e) { error.value = errorMessage(e) }
   finally { loading.value = false }
 }
@@ -196,12 +211,15 @@ async function confirm() {
           <label>联系说明<input v-model="contactLabel" maxlength="40" required /></label>
         </template>
         <label>物品分类<select v-model="categoryId" required><option :value="null">请选择</option><option v-for="c in categories" :key="c.id" :value="c.id">{{ c.label }}</option></select></label>
-        <CampusPointPicker v-if="!loading" :label="isReport ? '遗失位置' : '拾获位置'" :areas="areas" :latitude="latitude" :longitude="longitude" :suggested-area-id="areaId" :disabled="saving || loading" @choose="point => { latitude = point.latitude; longitude = point.longitude; areaId = point.areaId }" />
+        <CampusPointPicker v-if="!loading" :label="isReport ? '遗失位置' : '拾获位置'" :areas="areas" :latitude="latitude" :longitude="longitude" :suggested-area-id="areaId" :disabled="saving || loading" @choose="point => { latitude = point.latitude; longitude = point.longitude; areaId = point.areaId; suggestedLocation = false }" />
+        <p v-if="suggestedLocation" class="muted">已按所选区域中心预填建议位置，请核对地图并按实际拾获地点微调。</p>
         <label>公开特征（逗号分隔）<input v-model="tags" :required="isReport" /></label>
         <label>{{ isReport ? '遗失' : '拾获' }}时间开始（可选）<input v-model="start" type="datetime-local" /></label>
         <label>结束时间（可选）<input v-model="end" type="datetime-local" /></label>
         <label v-if="isReport">私密核验线索（可选，仅本次提交）<textarea v-model="privateProof" rows="2" /></label>
-        <label>照片{{ isReport ? '（可选）' : '（必需）' }}<input type="file" accept="image/jpeg,image/png,image/webp" @change="choosePhoto" /><small v-if="photo">{{ photo.name }}</small></label>
+        <label>照片{{ isReport ? '（可选）' : '（必需）' }}<input type="file" accept="image/jpeg,image/png,image/webp" @change="choosePhoto" /><small v-if="photo">{{ photo.name }}（已选，可更换）</small>
+          <img v-if="photoPreview" class="draft-photo" :src="photoPreview" alt="待发布照片预览" />
+        </label>
       </fieldset>
       <button v-if="!loading && !categories.length" type="button" class="button secondary" @click="catalog">重试加载分类和区域</button>
       <p v-if="error" role="alert" class="business-error">{{ error }}</p>
@@ -233,6 +251,7 @@ h4 { font-size: 14px; color: var(--primary); }
 .business-item div { min-width: 0; overflow-wrap: anywhere; }
 .business-item p { font-size: 12px; }
 .business-fields { display: grid; gap: 8px; padding: 0; border: 0; min-width: 0; }
+.draft-photo { width: 100%; max-height: 180px; object-fit: contain; border-radius: 8px; }
 .business-fields label { display: grid; gap: 4px; font-size: 13px; }
 .business-fields input, .business-fields select, .business-fields textarea { width: 100%; box-sizing: border-box; min-width: 0; border: 1px solid var(--border, #ccc); border-radius: 6px; padding: 7px; background: transparent; color: inherit; }
 .business-card p[role="status"] { color: var(--claimed-ink); }

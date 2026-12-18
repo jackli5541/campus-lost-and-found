@@ -3,6 +3,8 @@ package edu.campus.lostfound.media;
 import edu.campus.lostfound.common.ApiResponses;
 import edu.campus.lostfound.identity.IdentityModels.CurrentActor;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.web.context.request.WebRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -31,8 +33,20 @@ class MediaController {
 
     @GetMapping("/{id}/content")
     ResponseEntity<byte[]> content(@AuthenticationPrincipal CurrentActor actor, @PathVariable UUID id,
-                                   @RequestParam(defaultValue = "full") String size) {
-        return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).cacheControl(CacheControl.noStore())
-                .body(media.content(id, actor == null ? null : actor.userId(), "thumbnail".equals(size)));
+                                   @RequestParam(defaultValue = "full") String size,
+                                   WebRequest request, HttpServletResponse response) {
+        boolean thumbnail = "thumbnail".equals(size);
+        var readable = media.authorizeContent(id, actor == null ? null : actor.userId());
+        if (!readable.publicCacheable()) {
+            return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).cacheControl(CacheControl.noStore())
+                    .body(media.content(id, readable, thumbnail));
+        }
+        // Asset IDs are immutable. Revalidate permissions on every request, including cache hits.
+        String etag = "\"" + id + (thumbnail ? "-thumb480-v1" : "-full-v1") + "\"";
+        var cache = CacheControl.noCache().cachePrivate().mustRevalidate();
+        response.setHeader("Cache-Control", cache.getHeaderValue());
+        if (request.checkNotModified(etag)) return null;
+        return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).cacheControl(cache).eTag(etag)
+                .body(media.content(id, readable, thumbnail));
     }
 }

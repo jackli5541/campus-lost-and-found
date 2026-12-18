@@ -80,7 +80,7 @@ function select(id: number | null) {
       </q-input>
       <div class="area-picker-scopes" role="group" aria-label="地点分组">
         <q-btn v-for="section in [{ key: 'all' as const, label: '全部' }, ...sections]" :key="section.key"
-          dense :unelevated="scope === section.key" :outline="scope !== section.key"
+          dense :ripple="false" :unelevated="scope === section.key" :outline="scope !== section.key"
           :color="scope === section.key ? 'accent' : 'primary'"
           :text-color="scope === section.key ? 'accent-ink' : undefined"
           :label="section.label" :aria-pressed="scope === section.key" @click="scope = section.key" />

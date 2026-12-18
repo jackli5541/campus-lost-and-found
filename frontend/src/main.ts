@@ -13,6 +13,8 @@ import './features/matching/matching.css'
 import './css/app.scss'
 import './css/ios.css'
 import './css/glass.css'
+import './css/continuous-corners.css'
+import './css/elastic-interactions.css'
 
 const app = createApp(App)
 const pinia = createPinia()

@@ -130,9 +130,11 @@ public class MediaService {
         }
     }
 
-    byte[] content(UUID id, UUID actor, boolean thumbnailRequested) {
-        String key = jdbc.sql("""
-                SELECT a.object_key FROM media_asset a
+    record ReadableMedia(String key, boolean publicCacheable) {}
+
+    ReadableMedia authorizeContent(UUID id, UUID actor) {
+        var readable = jdbc.sql("""
+                SELECT a.object_key, a.stage = 'BOUND' AND a.purpose IN ('ITEM', 'AVATAR') AS public_cacheable FROM media_asset a
                 WHERE a.id = :id AND (
                     (a.purpose IN ('ITEM', 'MESSAGE', 'AVATAR', 'LOST_REPORT') AND a.stage = 'STAGED'
                         AND a.expires_at > clock_timestamp() AND a.owner_id = CAST(:actor AS uuid))
@@ -144,10 +146,19 @@ public class MediaService {
                             WHERE m.image_media_id = a.id AND CAST(:actor AS uuid) IN (c.user_low_id, c.user_high_id)))
                         OR (a.purpose = 'AVATAR' AND EXISTS (
                             SELECT 1 FROM app_user u WHERE u.id = a.owner_id AND u.avatar_media_id = a.id))
-                        OR (a.purpose = 'LOST_REPORT' AND a.owner_id = CAST(:actor AS uuid) AND EXISTS (
-                            SELECT 1 FROM lost_report r WHERE r.owner_id = a.owner_id AND r.photo_media_id = a.id)))))
-                """).param("id", id).param("actor", actor).query(String.class).optional()
+                        OR (a.purpose = 'LOST_REPORT' AND EXISTS (
+                            SELECT 1 FROM lost_report r WHERE r.owner_id = a.owner_id AND r.photo_media_id = a.id
+                              AND (r.owner_id = CAST(:actor AS uuid) OR (r.status = 'OPEN' AND EXISTS (
+                                  SELECT 1 FROM lost_notice n WHERE n.report_id = r.id AND n.active))))))))
+                """).param("id", id).param("actor", actor).query((rs, row) ->
+                new ReadableMedia(rs.getString("object_key"), rs.getBoolean("public_cacheable"))).optional()
                 .orElseThrow(MediaService::notFound);
+        if (!Files.isRegularFile(pathFor(readable.key()), LinkOption.NOFOLLOW_LINKS)) throw notFound();
+        return readable;
+    }
+
+    byte[] content(UUID id, ReadableMedia readable, boolean thumbnailRequested) {
+        String key = readable.key();
         Path variant = thumbnailRequested ? thumbnailPath(key) : pathFor(key);
         if (thumbnailRequested && Files.isRegularFile(variant, LinkOption.NOFOLLOW_LINKS)) {
             try (var file = Files.newInputStream(variant, LinkOption.NOFOLLOW_LINKS)) {

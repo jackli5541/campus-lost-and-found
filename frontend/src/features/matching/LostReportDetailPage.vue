@@ -98,7 +98,7 @@ onMounted(load)
           <strong>{{ reportStatusLabel[detail.report.status] }}</strong>
         </div>
         <div v-if="detail.photoUrl" class="item-field">
-          <span>物品照片 · 仅你可见</span>
+          <span>物品照片</span>
           <div class="report-detail-photo"><ItemPhoto :src="detail.photoUrl" alt="寻物登记照片" eager /></div>
         </div>
         <dl class="match-facts">

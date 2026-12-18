@@ -24,6 +24,7 @@ const keyword = ref('')
 const areaId = ref<number | null>(null)
 const nextCursor = ref<string | null>(null)
 const loading = ref(false)
+const loaded = ref(false)
 const failure = ref('')
 const result = ref('')
 const dialog = ref(false)
@@ -33,11 +34,13 @@ const actionError = ref('')
 const submitting = ref(false)
 const refreshRequired = ref(false)
 let sequence = 0
+let failedMore = false
 let pending: { input: string; key: string } | undefined
 
 async function load(more = false) {
   if (more && (loading.value || !nextCursor.value)) return
   const request = ++sequence
+  failedMore = more
   loading.value = true
   failure.value = ''
   const cursor = more ? nextCursor.value : null
@@ -51,8 +54,9 @@ async function load(more = false) {
       items.value = page.items
     }
     nextCursor.value = page.nextCursor
+    loaded.value = true
   } catch (error) {
-    if (request === sequence) failure.value = errorMessage(error)
+    if (request === sequence) failure.value = errorMessage(error) + (!more && items.value.length ? '，当前仍显示上次结果。' : '')
   } finally {
     if (request === sequence) loading.value = false
   }
@@ -69,7 +73,6 @@ onMounted(async () => {
 
 function search() {
   filters.value = { q: keyword.value.trim(), areaId: areaId.value }
-  nextCursor.value = null
   void load()
 }
 
@@ -149,9 +152,9 @@ async function change() {
     <q-banner v-if="result" dense class="notice" role="status">{{ result }}</q-banner>
     <q-banner v-if="failure" dense class="error-banner" role="alert">
       {{ failure }}
-      <template #action><q-btn flat color="negative" label="重试" @click="load(!!nextCursor)" /></template>
+      <template #action><q-btn flat color="negative" label="重试" @click="load(failedMore)" /></template>
     </q-banner>
-    <div v-if="items.length" class="item-grid managed-grid">
+    <div v-if="items.length" class="item-grid managed-grid refreshable-results" :aria-busy="loading" :inert="loading">
       <ItemTile v-for="item in items" :key="item.id" :item="item">
         <template #actions>
           <q-btn flat color="primary" :to="{ name: 'item-claims', params: { id: item.id } }" label="认领申请" />
@@ -164,11 +167,11 @@ async function change() {
         </template>
       </ItemTile>
     </div>
-    <ListLoading v-if="loading" label="正在加载我的发布" />
-    <q-card v-else-if="!failure && !items.length" flat bordered class="state-card glass-surface">
+    <ListLoading v-if="loading && !loaded" label="正在加载我的发布" />
+    <q-card v-else-if="!failure && !items.length" flat bordered class="state-card glass-surface refreshable-results" :aria-busy="loading">
       <q-icon name="inventory_2" size="28px" color="primary" /><p>没有符合条件的发布记录。</p>
     </q-card>
-    <q-btn v-else-if="nextCursor && !failure" outline color="primary" class="list-more" label="加载更多" @click="load(true)" />
+    <q-btn v-else-if="nextCursor && !failure" outline color="primary" class="list-more" label="加载更多" :disable="loading" @click="load(true)" />
 
     <q-dialog v-model="dialog" :persistent="submitting" aria-labelledby="item-dialog-title">
       <q-card v-if="selected" class="confirm-card glass-surface glass-surface--raised">

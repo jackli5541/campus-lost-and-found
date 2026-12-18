@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { defineAsyncComponent, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
-const AssistantPanel = defineAsyncComponent(() => import('./features/assistant/AssistantPanel.vue'))
 import { useAssistantStore } from './features/assistant/assistantStore'
 import { useAuthStore } from './stores/auth'
 
+const AssistantPanel = defineAsyncComponent(() => import('./features/assistant/AssistantPanel.vue'))
 const auth = useAuthStore()
 const assistant = useAssistantStore()
 const assistantMounted = ref(assistant.open)
@@ -52,23 +52,27 @@ watch(
           <q-btn unelevated color="primary" label="重试" @click="auth.restore()" />
         </template>
       </q-card>
-      <RouterView v-else :key="route.path" />
+      <RouterView v-else v-slot="{ Component }">
+        <Transition name="route-page" @leave="(_element, done) => done()">
+          <component :is="Component" :key="route.path" />
+        </Transition>
+      </RouterView>
     </main>
     <AssistantPanel v-if="assistantMounted" />
   </div>
 
-  <nav class="bottom-nav glass-app-nav" aria-label="主导航">
+  <nav class="bottom-nav glass-app-nav" :class="{ 'map-page-nav': route.name === 'map' }" aria-label="主导航">
     <div class="bottom-nav-inner glass-surface glass-surface--raised">
       <q-tabs align="justify" active-color="accent-ink" indicator-color="transparent" no-caps>
-        <q-route-tab to="/items" icon="inventory_2" label="招领" @click="assistant.open = false" />
-        <q-route-tab to="/notices" icon="campaign" label="寻物" @click="assistant.open = false" />
+        <q-route-tab to="/items" icon="inventory_2" label="招领" :ripple="false" @click="assistant.open = false" />
+        <q-route-tab to="/notices" icon="campaign" label="寻物" :ripple="false" @click="assistant.open = false" />
       </q-tabs>
       <q-tabs align="justify" active-color="accent-ink" indicator-color="transparent" no-caps>
-        <q-route-tab exact to="/map" icon="map" label="地图" @click="assistant.open = false" />
-        <q-route-tab to="/me" icon="person_outline" label="我的" @click="assistant.open = false" />
+        <q-route-tab exact to="/map" icon="map" label="地图" :ripple="false" @click="assistant.open = false" />
+        <q-route-tab to="/me" icon="person_outline" label="我的" :ripple="false" @click="assistant.open = false" />
       </q-tabs>
     </div>
-    <q-btn round stack no-caps unelevated icon="auto_awesome" label="寻物助手" class="assistant-nav glass-surface glass-surface--raised"
+    <q-btn round stack no-caps unelevated :ripple="false" icon="auto_awesome" label="寻物助手" class="assistant-nav glass-surface glass-surface--raised"
       :class="{ 'assistant-nav--open': assistant.open }" aria-label="寻物助手" aria-controls="assistant-panel"
       :aria-expanded="assistant.open" @click="assistant.open = !assistant.open" />
   </nav>

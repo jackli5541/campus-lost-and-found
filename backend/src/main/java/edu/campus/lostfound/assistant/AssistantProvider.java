@@ -28,11 +28,13 @@ import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Component
 class AssistantProvider {
@@ -49,13 +51,21 @@ class AssistantProvider {
         STREAM_DEADLINES.setRemoveOnCancelPolicy(true);
     }
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
-    private final Semaphore requests = new Semaphore(4);
+    private final int retries;
     private final ObjectMapper json;
     private final String base;
     private final String key;
 
+    AssistantProvider(ObjectMapper json, String base, String key) {
+        this(json, base, key, 1);
+    }
+
+    @Autowired
     AssistantProvider(ObjectMapper json, @Value("${app.assistant.api-base}") String base,
-                      @Value("${app.assistant.api-key}") String key) {
+                      @Value("${app.assistant.api-key}") String key,
+                      @Value("${app.assistant.retries:1}") int retries) {
+        if (retries < 0 || retries > 3) throw new IllegalArgumentException("Assistant retries must be 0–3");
+        this.retries = retries;
         this.json = json;
         this.base = base.strip().replaceAll("/+$", "");
         this.key = key.strip();
@@ -104,25 +114,28 @@ class AssistantProvider {
     JsonNode completeStream(String model, ArrayNode messages, List<Map<String, Object>> tools, Object toolChoice,
                             Consumer<String> onText) {
         var payload = completionPayload(model, messages, tools, toolChoice).put("stream", true);
-        acquire(model);
+        ensureConfigured(model);
+        var emitted = new AtomicBoolean();
+        return retry(STREAM_TIMEOUT, emitted, timeout -> streamOnce(payload, timeout, text -> {
+            emitted.set(true);
+            onText.accept(text);
+        }));
+    }
+
+    private JsonNode streamOnce(ObjectNode payload, Duration timeout, Consumer<String> onText) {
         try {
             long started = System.nanoTime();
-            var request = request("/chat/completions", "application/json", "text/event-stream", STREAM_TIMEOUT)
+            var request = request("/chat/completions", "application/json", "text/event-stream", timeout)
                     .POST(HttpRequest.BodyPublishers.ofString(payload.toString())).build();
             var response = http.send(request, info ->
                     new LimitedResponse<>(HttpResponse.BodySubscribers.ofInputStream(), 1024 * 1024));
             try (var body = response.body()) {
-                if (response.statusCode() < 200 || response.statusCode() >= 300
-                        || !response.headers().firstValue("Content-Type").orElse("").startsWith("text/event-stream")) {
+                checkStatus(response);
+                if (!response.headers().firstValue("Content-Type").orElse("").startsWith("text/event-stream"))
                     throw unavailable();
-                }
                 var deadline = STREAM_DEADLINES.schedule(() -> {
-                    try {
-                        body.close();
-                    } catch (IOException ignored) {
-                        // The response reader will report the interrupted stream.
-                    }
-                }, Math.max(0, STREAM_TIMEOUT.toNanos() - (System.nanoTime() - started)), TimeUnit.NANOSECONDS);
+                    try { body.close(); } catch (IOException ignored) { }
+                }, Math.max(0, timeout.toNanos() - (System.nanoTime() - started)), TimeUnit.NANOSECONDS);
                 try {
                     return readCompletion(new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8)), onText);
                 } finally {
@@ -133,9 +146,7 @@ class AssistantProvider {
             Thread.currentThread().interrupt();
             throw unavailable();
         } catch (IOException exception) {
-            throw unavailable();
-        } finally {
-            requests.release();
+            throw new TransientFailure(0);
         }
     }
 
@@ -162,7 +173,7 @@ class AssistantProvider {
             }
             for (var tool : delta.path("tool_calls")) {
                 int index = tool.path("index").asInt(-1);
-                if (index < 0 || index >= 2) throw unavailable();
+                if (index < 0 || index >= 4) throw unavailable();
                 calls.computeIfAbsent(index, ignored -> new StreamToolCall()).append(tool);
             }
             String reason = choice.path("finish_reason").asText("");
@@ -172,7 +183,7 @@ class AssistantProvider {
                 break;
             }
         }
-        if (!finished) throw unavailable();
+        if (!finished) throw new IOException("Assistant stream ended before completion");
         var message = json.createObjectNode().put("content", answer.toString());
         if (!calls.isEmpty()) {
             var tools = message.putArray("tool_calls");
@@ -210,12 +221,51 @@ class AssistantProvider {
                 Duration.ofSeconds(23)).path("text").asText("").strip();
     }
 
-    private void acquire(String model) {
+    private void ensureConfigured(String model) {
         if (base.isEmpty() || model.isBlank()) {
             throw new ApiFailure(503, "ASSISTANT_NOT_CONFIGURED", "此功能暂未连接模型，可以继续手动填写");
         }
-        if (!requests.tryAcquire()) {
-            throw new ApiFailure(429, "ASSISTANT_BUSY", "助手正在处理其他任务，请稍后重试", 3L);
+    }
+
+    private static final class TransientFailure extends RuntimeException {
+        final long retryAfterMillis;
+        TransientFailure(long retryAfterMillis) { this.retryAfterMillis = retryAfterMillis; }
+    }
+
+    private static void checkStatus(HttpResponse<?> response) {
+        int status = response.statusCode();
+        if (status >= 200 && status < 300) return;
+        if (status == 408 || status == 429 || status == 500 || status == 502 || status == 503 || status == 504) {
+            long delay = 0;
+            String header = response.headers().firstValue("Retry-After").orElse("");
+            try { delay = Math.multiplyExact(Math.max(0, Long.parseLong(header)), 1000); }
+            catch (NumberFormatException | ArithmeticException ignored) { }
+            throw new TransientFailure(delay);
+        }
+        throw unavailable();
+    }
+
+    private <T> T retry(Duration budget, AtomicBoolean emitted, Function<Duration, T> operation) {
+        long retryBudget = retries > 0 ? Math.min(Duration.ofSeconds(10).toNanos(), budget.toNanos()) : 0;
+        long deadline = System.nanoTime() + budget.toNanos() + retryBudget;
+        for (int attempt = 0; ; attempt++) {
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) throw unavailable();
+            // Preserve the normal model timeout and bound the additional time spent retrying.
+            long attemptNanos = Math.min(budget.toNanos(), remaining);
+            try {
+                return operation.apply(Duration.ofNanos(attemptNanos));
+            } catch (TransientFailure failure) {
+                if (emitted.get() || attempt >= retries) throw unavailable();
+                long delay = Math.max(failure.retryAfterMillis, 250L * (1L << attempt));
+                if (delay >= TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())) throw unavailable();
+                LOGGER.warn("Retrying transient assistant provider failure attempt={}", attempt + 1);
+                try { Thread.sleep(delay); }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw unavailable();
+                }
+            }
         }
     }
 
@@ -227,7 +277,11 @@ class AssistantProvider {
     }
 
     private JsonNode send(String model, String resource, String type, HttpRequest.BodyPublisher body, Duration timeout) {
-        acquire(model);
+        ensureConfigured(model);
+        return retry(timeout, new AtomicBoolean(), remaining -> sendOnce(resource, type, body, remaining));
+    }
+
+    private JsonNode sendOnce(String resource, String type, HttpRequest.BodyPublisher body, Duration timeout) {
         try {
             var request = request(resource, type, "application/json", timeout).POST(body).build();
             var exchange = http.sendAsync(request,
@@ -239,7 +293,7 @@ class AssistantProvider {
                 exchange.cancel(true);
                 throw exception;
             }
-            if (response.statusCode() < 200 || response.statusCode() >= 300) throw unavailable();
+            checkStatus(response);
             JsonNode result = json.readTree(response.body());
             if (result == null || !result.isObject()) throw unavailable();
             return result;
@@ -248,16 +302,13 @@ class AssistantProvider {
             throw unavailable();
         } catch (TimeoutException exception) {
             LOGGER.warn("Assistant request timed out operation={}", resource);
-            throw unavailable();
+            throw new TransientFailure(0);
         } catch (ExecutionException exception) {
-            if (exception.getCause() instanceof HttpTimeoutException) {
+            if (exception.getCause() instanceof HttpTimeoutException)
                 LOGGER.warn("Assistant request timed out operation={}", resource);
-            }
-            throw unavailable();
+            throw new TransientFailure(0);
         } catch (IOException exception) {
-            throw unavailable();
-        } finally {
-            requests.release();
+            throw new TransientFailure(0);
         }
     }
 

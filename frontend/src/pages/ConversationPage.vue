@@ -34,9 +34,15 @@ watch(messages, async (updated, previous) => {
   const list = history.value
   const nearLatest = !list || list.scrollHeight - list.clientHeight - list.scrollTop < 72
   const latestChanged = updated.at(-1)?.id !== previous.at(-1)?.id
+  const prepended = !!previous.length && updated.findIndex(message => message.id === previous[0]?.id) > 0
   if (nearLatest && latestChanged) {
     await nextTick()
     scrollToLatest()
+  } else if (list && prepended) {
+    const oldHeight = list.scrollHeight
+    const oldTop = list.scrollTop
+    await nextTick()
+    list.scrollTop = oldTop + list.scrollHeight - oldHeight
   }
 })
 
@@ -90,7 +96,7 @@ function retryHistory() {
       </template>
     </q-card>
 
-    <ListLoading v-if="loading" label="正在加载留言" :rows="1" />
+    <ListLoading v-if="loading && !peer" label="正在加载留言" :rows="1" />
     <q-banner v-if="loadError" dense class="error-banner" role="alert">
       {{ loadError }}
       <template v-if="!unavailable" #action>
@@ -98,10 +104,10 @@ function retryHistory() {
       </template>
     </q-banner>
     <q-btn v-else-if="olderCursor && !unavailable" outline color="primary" class="thread-retry"
-      label="加载更早的留言" :disabled="loading" @click="loadOlder" />
+      label="加载更早的留言" :loading="loading" @click="loadOlder" />
 
     <template v-if="peer && !unavailable">
-      <ol v-if="messages.length" ref="history" class="social-list message-history" aria-label="留言记录" tabindex="0">
+      <ol v-if="messages.length" ref="history" class="social-list message-history" aria-label="留言记录" :aria-busy="loading" tabindex="0">
         <li v-for="message in messages" :key="message.id">
           <q-chat-message :name="message.sender.nickname" :stamp="formatTime(message.createdAt)"
             :sent="message.sender.id === auth.profile?.id"

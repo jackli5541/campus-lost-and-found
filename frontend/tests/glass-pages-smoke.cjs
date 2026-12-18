@@ -42,8 +42,9 @@ async function main() {
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
       await mockAmap(page)
-      await page.route('**/api/v1/**', route => {
-        const endpoint = new URL(route.request().url()).pathname.slice(7)
+      await page.route('**/api/v1/**', async route => {
+        const url = new URL(route.request().url())
+        const endpoint = url.pathname.slice(7)
         let data
         if (endpoint === '/me') {
           if (guest) return route.fulfill({ status: 401, json: { error: { code: 'AUTH_REQUIRED', message: '请先登录' } } })
@@ -51,13 +52,18 @@ async function main() {
         } else if (endpoint === '/catalog/areas') data = [area]
         else if (endpoint === '/catalog/categories') data = [category]
         else if (endpoint === '/items') data = cursorPage([item])
+        else if (endpoint === '/map/points') data = { points: [{ id:item.id, type:'found', title:item.name, text:item.description, latitude:item.latitude, longitude:item.longitude, href:'/items/found', image:item.coverUrl, categoryId:item.categoryId, publishedAt:item.publishedAt, area:area.label, publisher:peer.nickname, tags:item.publicTags }], truncated:false }
         else if (endpoint === '/items/found') data = item
         else if (endpoint === '/items/found/comments') data = cursorPage([comment])
         else if (endpoint === '/notices') data = cursorPage([notice])
         else if (endpoint === '/notices/notice') data = notice
         else if (endpoint === '/me/items') data = cursorPage([{ ...item, publisher: person }])
         else if (endpoint === '/me/items/found') data = { ...item, publisher: person }
-        else if (endpoint.endsWith('/candidates')) data = cursorPage([candidate])
+        else if (endpoint.endsWith('/candidates')) {
+          const filter = url.searchParams.get('filter')
+          if (filter === 'READ') await new Promise(resolve => setTimeout(resolve, 600))
+          data = cursorPage(filter === 'NEW' ? [candidate] : [])
+        }
         else if (endpoint === '/me/reports') data = cursorPage([report])
         else if (endpoint === '/me/reports/report') data = { report, privateProof: '仅测试', photoUrl: cover }
         else if (endpoint.endsWith('/notice')) data = { notice: null }
@@ -65,7 +71,13 @@ async function main() {
         else if (endpoint === '/me/claims/claim') data = { summary: claim, proof: '测试核验信息', rejectionReason: null, reportId: report.id, contactUserId: peer.id, publisher: false, timeline: [{ action: 'APPLY', fromStatus: null, toStatus: 'PENDING', createdAt: date, reasonCode: null }] }
         else if (endpoint === '/me/comments') data = cursorPage([comment])
         else if (endpoint === '/me/conversations') data = cursorPage([{ id: 'conversation', peer, updatedAt: date, lastMessage: { body: '你好，请问物品还在吗？', hasImage: false } }])
-        else if (endpoint.endsWith('/messages')) data = { ...cursorPage([{ id: 'message', clientMsgId: 'message', sender: peer, body: '你好，请问物品还在吗？', imageUrl: null, createdAt: date }]), latestCursor: null, peer }
+        else if (endpoint.endsWith('/messages')) {
+          const older = url.searchParams.has('cursor')
+          if (older) await new Promise(resolve => setTimeout(resolve, 600))
+          const currentMessage = { id: 'message', clientMsgId: 'message', sender: peer, body: '你好，请问物品还在吗？', imageUrl: null, createdAt: date }
+          const olderMessage = { ...currentMessage, id: 'older', clientMsgId: 'older', body: '早上好', createdAt: '2026-12-17T08:00:00+08:00' }
+          data = { items: [older ? olderMessage : currentMessage], nextCursor: older ? null : 'older', latestCursor: null, peer }
+        }
         else return route.fulfill({ status: 404, json: { error: { code: 'FIXTURE_NOT_FOUND', message: '测试接口未配置' } } })
         return route.fulfill({ json: { data } })
       })
@@ -87,6 +99,24 @@ async function main() {
         assert.equal(textLayer.rotation, 'none')
         assert.match(textLayer.font, /Microsoft YaHei/)
       }
+      if (pathname === '/me/items/found/candidates') {
+        const previous = await page.locator('.candidate').elementHandle()
+        await page.getByRole('button', { name: '已读', exact: true }).click()
+        await page.locator('.candidate-list[aria-busy="true"]').waitFor()
+        assert.equal(await previous.evaluate(el => el.isConnected), true, 'filtered candidates should remain mounted while fetching')
+        await page.getByRole('button', { name: '新线索', exact: true }).click()
+        await page.locator('.candidate-list[aria-busy="false"]').waitFor()
+        await page.waitForTimeout(650)
+        assert.equal(await page.locator('.candidate').count(), 1, 'ignore the delayed result from the previous filter')
+      }
+      if (pathname === '/me/conversations/conversation') {
+        await page.getByRole('button', { name: '加载更早的留言' }).click()
+        await page.locator('.message-history[aria-busy="true"]').waitFor()
+        assert.ok(await page.getByText('你好，请问物品还在吗？').isVisible())
+        assert.equal(await page.locator('.list-feedback').count(), 0, 'keep history stable while fetching older messages')
+        await page.getByText('早上好').waitFor()
+        assert.equal(await page.locator('.message-history > li').count(), 2)
+      }
       const filename = pathname.slice(1).replaceAll('/', '-') || 'home'
       if (process.env.GLASS_SCREENSHOTS) {
         await page.waitForFunction(() => [...document.querySelectorAll('.q-img')].filter(el => { const box = el.getBoundingClientRect(); return box.width && box.height && box.top < innerHeight && box.bottom > 0 }).every(el => el.matches('.photo-placeholder') || el.querySelector('.q-img__image--loaded, .q-img__content .q-img__error')))
@@ -101,11 +131,55 @@ async function main() {
         await page.locator('dialog[open]').waitFor({ state: 'hidden' })
       }
       if (pathname === '/map') {
+        await page.getByRole('button', { name: '放大地图' }).click()
+        await page.getByRole('button', { name: '缩小地图' }).click()
+        const navLayers = await page.locator('.map-page-nav .glass-surface').evaluateAll(elements => elements.map(element => {
+          const style = getComputedStyle(element, '::after')
+          return { background: style.backgroundImage, filter: style.backdropFilter }
+        }))
+        assert.equal(navLayers.length, 2)
+        for (const layer of navLayers) {
+          assert.match(layer.background, /linear-gradient/)
+          assert.doesNotMatch(layer.background, /rgba\(/)
+          assert.equal(layer.filter, 'none')
+        }
+        assert.equal(await page.locator('.campus-map-canvas').evaluate(element => getComputedStyle(element).isolation), 'isolate')
         await page.locator('.map-results .q-item').first().click()
         await page.locator('.map-detail-sheet').waitFor()
         if (process.env.GLASS_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.GLASS_SCREENSHOTS, 'forms-map-sheet.png') })
         await page.getByRole('button', { name: '关闭标点详情' }).click()
         await page.locator('.map-detail-sheet').waitFor({ state: 'hidden' })
+        await page.emulateMedia({ reducedMotion: 'no-preference' })
+        await page.locator('.bottom-nav-inner').evaluate(nav => {
+          nav.dataset.slideCount = '0'
+          nav.addEventListener('transitionrun', event => {
+            if (event.pseudoElement === '::before' && event.propertyName === 'transform') {
+              nav.dataset.slideCount = String(Number(nav.dataset.slideCount) + 1)
+            }
+          })
+        })
+        for (const target of ['/me', '/items', '/notices', '/map']) {
+          const tab = page.locator(`nav a[href="${target}"]`)
+          await tab.hover()
+          assert.equal(await tab.locator('.q-focus-helper').evaluate(el => getComputedStyle(el).opacity), '0')
+          await tab.click()
+          await page.locator(`nav a.q-tab--active[href="${target}"]`).waitFor()
+          assert.equal(await tab.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
+          assert.equal(await tab.locator('.q-focus-helper').evaluate(el => getComputedStyle(el).opacity), '0')
+          assert.equal(await tab.locator('.q-ripple').count(), 0)
+          await page.waitForFunction(() => {
+            const nav = document.querySelector('.bottom-nav-inner')
+            const tab = nav.querySelector('.q-tab--active')
+            const pill = getComputedStyle(nav, '::before')
+            const offset = new DOMMatrix(pill.transform)
+            const navBox = nav.getBoundingClientRect()
+            const tabBox = tab.getBoundingClientRect()
+            return Math.abs(navBox.x + parseFloat(pill.left) + offset.m41 - tabBox.x) < 1 &&
+              Math.abs(navBox.y + parseFloat(pill.top) + offset.m42 - tabBox.y) < 1 &&
+              pill.opacity === '1'
+          })
+        }
+        assert.equal(await page.locator('.bottom-nav-inner').getAttribute('data-slide-count'), '4')
       }
       if (pathname === '/me') {
         await page.locator('.assistant-nav').click()

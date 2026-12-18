@@ -2,6 +2,7 @@ package edu.campus.lostfound.items;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import edu.campus.lostfound.media.MediaService;
+import edu.campus.lostfound.common.SearchTerms;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -34,20 +35,54 @@ class ItemRepository {
         this.json = json;
     }
 
-    List<ItemRow> list(UUID owner, String pattern, Integer area, Position cursor, int limit) {
-        return jdbc.sql(ITEM_VIEW + """
-                WHERE i.removed_at IS NULL
-                  AND (CAST(:owner AS uuid) IS NULL OR i.publisher_id = :owner)
-                  AND (CAST(:area AS smallint) IS NULL OR i.area_id = :area)
-                  AND (CAST(:pattern AS text) IS NULL OR i.name ILIKE :pattern
-                       OR (i.description || ' ' || i.pickup_place || ' ' || u.nickname || ' ' || i.contact_label) ILIKE :pattern)
-                  AND (CAST(:time AS timestamptz) IS NULL OR (i.published_at, i.id) < (:time, :id))
-                ORDER BY i.published_at DESC, i.id DESC
-                LIMIT :limit
-                """).param("owner", owner).param("pattern", pattern).param("area", area)
-                .param("time", cursor == null ? null : utc(cursor.publishedAt()))
-                .param("id", cursor == null ? null : cursor.id()).param("limit", limit)
-                .query((rs, row) -> readItem(rs)).list();
+    List<ItemRow> list(UUID owner, String query, String pattern, Integer area, String status, Position cursor, int limit) {
+        String candidate = SearchTerms.candidate(query);
+        boolean indexed = pattern != null && !candidate.isEmpty();
+        if (indexed) {
+            // Common terms may already fill a page from the recent index; avoid materializing a huge GIN result.
+            var recent = listRows(owner, candidate, pattern, area, status, cursor, limit, true, false);
+            if (recent.size() == limit) return recent;
+        }
+        return listRows(owner, candidate, pattern, area, status, cursor, limit, false, indexed);
+    }
+
+    private List<ItemRow> listRows(UUID owner, String query, String pattern, Integer area, String status,
+                                   Position cursor, int limit, boolean recentOnly, boolean indexed) {
+        var constraints = new StringBuilder(" WHERE i.removed_at IS NULL");
+        if (owner != null) constraints.append(" AND i.publisher_id = :owner");
+        if (area != null) constraints.append(" AND i.area_id = :area");
+        if (status != null) constraints.append(" AND i.status = :status");
+        if (cursor != null) constraints.append(" AND (i.published_at, i.id) < (:time, :id)");
+        var sql = new StringBuilder(ITEM_VIEW).append(constraints);
+        if (recentOnly) {
+            sql.append(" AND i.id IN (SELECT i.id FROM found_item i").append(constraints)
+                    .append(" ORDER BY i.published_at DESC, i.id DESC LIMIT 200)");
+        }
+        if (indexed) {
+            sql.append("\n").append("""
+                    AND i.id IN (
+                        SELECT f.id FROM found_item f WHERE f.removed_at IS NULL
+                            AND campus_search_grams(f.name || ' ' || f.description || ' ' || f.pickup_place || ' ' || f.contact_label)
+                                @> campus_search_grams(:query)
+                        UNION ALL
+                        SELECT f.id FROM app_user p JOIN found_item f ON f.publisher_id = p.id
+                            WHERE f.removed_at IS NULL AND campus_search_grams(p.nickname) @> campus_search_grams(:query)
+                    )
+                    """);
+        }
+        if (pattern != null) sql.append("\n").append("""
+                AND (i.name ILIKE :pattern OR
+                    (i.description || ' ' || i.pickup_place || ' ' || u.nickname || ' ' || i.contact_label) ILIKE :pattern)
+                """);
+        sql.append(" ORDER BY i.published_at DESC, i.id DESC LIMIT :limit");
+        var statement = jdbc.sql(sql.toString()).param("limit", limit);
+        if (owner != null) statement.param("owner", owner);
+        if (area != null) statement.param("area", area);
+        if (status != null) statement.param("status", status);
+        if (cursor != null) statement.param("time", utc(cursor.publishedAt())).param("id", cursor.id());
+        if (indexed) statement.param("query", query);
+        if (pattern != null) statement.param("pattern", pattern);
+        return statement.query((rs, row) -> readItem(rs)).list();
     }
 
     Optional<ItemRow> find(UUID id) {

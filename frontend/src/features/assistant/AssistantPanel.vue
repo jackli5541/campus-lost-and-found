@@ -20,6 +20,7 @@ const panel = ref<HTMLElement>()
 const history = ref<HTMLElement>()
 const draft = ref('')
 const image = shallowRef<File>()
+const latestPhoto = shallowRef<File>()
 const imageInput = ref<HTMLInputElement>()
 const messageInput = ref<HTMLTextAreaElement>()
 const following = ref(true)
@@ -41,6 +42,8 @@ type Entry = {
   fields: RouteFields
   applied: boolean
   photo?: File
+  completed?: boolean
+  superseded?: boolean
 }
 type Message = { id: string; input: string; source: string | null; imageName: string | null }
 type Exchange = Message & { answer: string; memory: string; cards: Entry[] }
@@ -123,6 +126,7 @@ function clearConversation() {
   resetMaterial()
   consent.value = false
   exchanges.value = []
+  latestPhoto.value = undefined
 }
 
 watch(account, clearConversation, { flush: 'sync' })
@@ -251,8 +255,16 @@ async function send() {
     failure.value = '请先勾选发送确认'
     return
   }
-  const text = draft.value.trim() || '请根据照片生成拾获描述'
   const file = image.value
+  const previous = exchanges.value.at(-1)
+  const unfinishedPublish = previous?.cards.find(entry => entry.result.type === 'publish' && !entry.completed && !entry.superseded)
+  const askedForPhoto = previous && /发布|拾获/.test(previous.input)
+    && /上传|添加|提供|选择/.test(previous.answer) && /照片|图片/.test(previous.answer)
+  const continuePublish = !!file && !draft.value.trim() && assistant.mode === 'auto'
+    && (!!unfinishedPublish || !!askedForPhoto)
+  const text = draft.value.trim() || (continuePublish
+    ? '这是刚才要发布的物品照片，请根据此前的信息继续完善发布确认卡，结合照片补齐需要的公开外观描述。'
+    : '请根据照片生成拾获描述')
   const target = following.value ? currentForm.value : undefined
   const message: Message = {
     id: crypto.randomUUID(), input: text, source: following.value ? pageSource.value : null,
@@ -266,10 +278,10 @@ async function send() {
   pendingAnswer.value = ''
   runningTools.value = false
   scrollToEnd()
-  const skill = file && !draft.value.trim() && assistant.mode === 'auto' ? 'describe' : assistant.mode
+  const skill = file && !draft.value.trim() && assistant.mode === 'auto' && !continuePublish ? 'describe' : assistant.mode
   try {
     const output = await auth.withSession(csrf => assistantApi.chat({
-      history: exchanges.value.slice(-8).map(exchange => ({ user: exchange.input, assistant: exchange.memory })),
+      history: exchanges.value.slice(-8).map(exchange => ({ user: exchange.imageName ? exchange.input.slice(0, 2970) + "\n[本轮已上传物品照片]" : exchange.input, assistant: exchange.memory })),
       text, skill, page: message.source,
     }, file, csrf, job.signal, delta => {
       if (active.value !== job) return
@@ -280,6 +292,10 @@ async function send() {
       pendingAnswer.value = ''
       runningTools.value = true
       toolStatus.value = names.map(name => toolNames[name] || '处理工具').join('、')
+    }, () => {
+      if (active.value !== job) return
+      runningTools.value = true
+      toolStatus.value = '排队等待'
     }))
     if (active.value !== job) return
     const cards = output.results.map(result => ({
@@ -292,13 +308,18 @@ async function send() {
         end: result.type === 'route' && result.draft.window ? toCampusInput(result.draft.window.end) : '',
       },
       applied: false,
-      photo: result.type === 'report' || result.type === 'publish' ? file : undefined,
+      photo: result.type === 'report' || result.type === 'publish'
+        ? file ?? (result.data.usePreviousPhoto ? latestPhoto.value : undefined) : undefined,
     })) satisfies Entry[]
     const memory = [output.answer, ...output.results.map(result => JSON.stringify(result, (key, value) =>
       ['coverUrl', 'photoUrl', 'publisher', 'contactLabel', 'publicDescription', 'privateProof', 'proof', 'avatarUrl'].includes(key) ? undefined : value))]
       .join('\n').slice(0, 6000)
     followReply()
+    if (continuePublish && unfinishedPublish && cards.some(entry => entry.result.type === 'publish')) {
+      unfinishedPublish.superseded = true
+    }
     exchanges.value.push({ ...message, answer: output.answer, memory, cards })
+    if (file) latestPhoto.value = file
     resetMaterial()
   } catch (error) {
     if (active.value === job) failure.value = errorMessage(error)
@@ -316,7 +337,8 @@ function canApply(entry: Entry) {
     && (entry.target === null || entry.target === route.path)
 }
 
-function recordCompletion(exchange: Exchange, message: string) {
+function recordCompletion(exchange: Exchange, entry: Entry, message: string) {
+  entry.completed = true
   exchange.memory = (message + '\n' + exchange.memory).slice(0, 6000)
 }
 
@@ -384,6 +406,7 @@ function submitOnEnter(event: KeyboardEvent) {
 </script>
 
 <template>
+  <Transition name="assistant-sheet" appear>
   <aside v-show="assistant.open" id="assistant-panel" ref="panel" class="assistant-panel glass-surface glass-surface--raised"
     :class="{ 'assistant-full': full }" :style="{ '--assistant-viewport': viewportHeight + 'px' }"
     aria-label="寻物助手" tabindex="-1" @keydown.esc.prevent="escapePanel">
@@ -425,8 +448,9 @@ function submitOnEnter(event: KeyboardEvent) {
           <div class="chat-assistant-content">
             <AssistantMarkdown class="chat-answer" :text="exchange.answer" />
             <article v-for="entry in exchange.cards" :key="entry.id" class="assistant-result glass-surface">
-              <AssistantBusinessCard v-if="entry.result.type !== 'description' && entry.result.type !== 'route'"
-                :result="entry.result" :initial-photo="entry.photo" :request-key="entry.id" @completed="recordCompletion(exchange, $event)" />
+              <p v-if="entry.superseded" role="status">已生成补充照片后的新版发布草稿。</p>
+              <AssistantBusinessCard v-else-if="entry.result.type !== 'description' && entry.result.type !== 'route'"
+                :result="entry.result" :initial-photo="entry.photo" :request-key="entry.id" @completed="recordCompletion(exchange, entry, $event)" />
               <template v-else>
               <h3 class="tool-result-heading"><q-icon :name="entry.result.type === 'description' ? 'photo_camera' : 'route'" size="18px" />{{ entry.result.type === 'description' ? '图片描述草稿' : '遗失路线分析' }}</h3>
               <textarea v-if="entry.result.type === 'description'" v-model="entry.result.description" aria-label="图片描述草稿" rows="4" maxlength="500" />
@@ -539,6 +563,7 @@ function submitOnEnter(event: KeyboardEvent) {
       <p v-if="failure || recordingError" role="status" class="assistant-notice">{{ failure || recordingError }}</p>
     </form>
   </aside>
+  </Transition>
 </template>
 
 <style scoped>
@@ -549,6 +574,8 @@ function submitOnEnter(event: KeyboardEvent) {
   background: transparent;
   --glass-surface-gradient: linear-gradient(135deg, rgb(255 255 255 / 90%), rgb(255 255 255 / 76%));
 }
+.assistant-sheet-enter-active { transition: opacity 240ms cubic-bezier(.22, .72, .24, 1), transform 240ms cubic-bezier(.22, .72, .24, 1); }
+.assistant-sheet-enter-from { opacity: 0; transform: translateX(12px); }
 .assistant-heading { display: flex; align-items: center; gap: 2px; padding: 6px 12px; border-bottom: 1px solid rgb(29 29 31 / 8%); color: var(--ink); }
 .assistant-brand { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; }
 .assistant-brand h2 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; }
@@ -623,6 +650,8 @@ function submitOnEnter(event: KeyboardEvent) {
 .assistant-login { flex: none; padding: 8px 14px 16px; }
 .assistant-login .button { width: 100%; }
 .skill-popup { position: absolute; bottom: calc(100% + 3px); left: 12px; right: 12px; z-index: 2; display: grid; gap: 5px; max-height: min(275px, 45dvh); overflow: auto; border: 1px solid var(--border); --glass-radius: 18px; border-radius: var(--glass-radius); padding: 9px; background: transparent; }
+.skill-popup { animation: skill-popup-in 180ms cubic-bezier(.22, .72, .24, 1) both; }
+@keyframes skill-popup-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 .skill-popup-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 5px; font-size: 13px; }
 .skill-popup-heading .assistant-icon-button { width: 28px; height: 28px; }
 .skill-popup > p { padding: 0 5px 4px; font-size: 12px; color: var(--muted); line-height: 1.5; }
@@ -664,11 +693,19 @@ function submitOnEnter(event: KeyboardEvent) {
     z-index: 4;
     height: min(60dvh, calc(var(--assistant-viewport) - var(--nav-height) - 8px));
     border-radius: 26px;
+    transition: height 220ms cubic-bezier(.22, .72, .24, 1);
   }
+  .assistant-sheet-enter-active, .assistant-sheet-leave-active { transition: opacity 240ms cubic-bezier(.22, .72, .24, 1), transform 240ms cubic-bezier(.22, .72, .24, 1); }
+  .assistant-sheet-leave-active { pointer-events: none; }
+  .assistant-sheet-enter-from, .assistant-sheet-leave-to { opacity: 0; transform: translateY(18px); }
   .assistant-panel.assistant-full {
     top: auto;
     border-radius: 0;
     height: min(calc(100dvh - var(--nav-height) - env(safe-area-inset-bottom)), calc(var(--assistant-viewport) - var(--nav-height) - env(safe-area-inset-bottom)));
   }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-panel, .assistant-sheet-enter-active, .assistant-sheet-leave-active { transition: none; }
+  .skill-popup { animation: none; }
 }
 </style>

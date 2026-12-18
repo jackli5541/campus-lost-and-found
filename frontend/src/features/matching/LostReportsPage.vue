@@ -8,7 +8,7 @@ import { useAuthStore } from '../../stores/auth'
 import { formatLostPeriod, reportStatusLabel } from './reportDisplay'
 
 const auth = useAuthStore()
-const { entries, nextCursor, loading, failure, load, loadMore, retry } = useCursorPage(
+const { entries, nextCursor, loading, loaded, failure, load, loadMore, retry } = useCursorPage(
   cursor => auth.withSession(() => matchingApi.reports(cursor)),
 )
 onMounted(() => load())
@@ -24,7 +24,7 @@ onMounted(() => load())
         登记寻物
       </RouterLink>
     </div>
-    <ul v-if="entries.length" class="match-list">
+    <ul v-if="entries.length" class="match-list refreshable-results" :aria-busy="loading">
       <li v-for="report in entries" :key="report.id">
         <RouterLink class="card match-panel report-link glass-surface" :to="{ name: 'report-detail', params: { id: report.id } }">
           <div class="match-heading">
@@ -38,7 +38,7 @@ onMounted(() => load())
         </RouterLink>
       </li>
     </ul>
-    <p v-if="loading" class="muted" role="status">正在加载寻物登记…</p>
+    <p v-if="loading && !loaded" class="muted" role="status">正在加载寻物登记…</p>
     <p v-else-if="!entries.length && !failure" class="card state-card glass-surface">暂无寻物登记</p>
     <p v-if="failure" class="error-banner" role="alert">{{ failure }}</p>
     <button v-if="failure" type="button" class="button secondary" @click="retry">重试</button>

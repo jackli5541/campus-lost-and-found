@@ -4,7 +4,6 @@ import type { useItemFeed } from '../../stores/itemFeed'
 import { prefersReducedMotion, useBrowsePresentation } from './browsePresentation'
 
 const transitioningId = shallowRef<string>()
-const rootClass = 'item-view-transition'
 
 export function sharedItemStyle(id: string, part: 'photo' | 'title') {
   if (transitioningId.value !== id) return undefined
@@ -43,7 +42,7 @@ export function installItemTransitions(router: Router, feed: ReturnType<typeof u
     run.releaseGuard()
     run.releaseUpdate()
     transitioningId.value = undefined
-    document.documentElement.classList.remove(rootClass)
+    document.documentElement.classList.remove('item-view-transition')
   }
 
   router.beforeEach(() => {
@@ -51,12 +50,13 @@ export function installItemTransitions(router: Router, feed: ReturnType<typeof u
   })
 
   router.beforeResolve(async (to, from) => {
+    if (!from.matched.length || to.path === from.path || isAssistantOpen() || motion.matches || document.visibilityState === 'hidden') return
     const entering = from.name === 'items' && to.name === 'item-detail'
     const leaving = from.name === 'item-detail' && to.name === 'items'
-    // Shared photos and titles are drawn above the assistant during a view transition.
-    if ((!entering && !leaving) || isAssistantOpen() || motion.matches || document.visibilityState === 'hidden') return
-    const id = (entering ? to : from).params.id
-    if (typeof id !== 'string' || !shown.value.some(item => item.id === id) || !visibleSource(id)) return
+    const id = entering ? to.params.id : leaving ? from.params.id : undefined
+    const sharedId = typeof id === 'string' && shown.value.some(item => item.id === id) && visibleSource(id) ? id : undefined
+    // Ordinary routes animate the live DOM so glass keeps sampling the canvas.
+    if (!sharedId) return
 
     let releaseGuard!: () => void
     let releaseUpdate!: () => void
@@ -64,8 +64,8 @@ export function installItemTransitions(router: Router, feed: ReturnType<typeof u
     const updated = new Promise<void>(resolve => { releaseUpdate = resolve })
     const run: Run = { to, releaseGuard, releaseUpdate }
     active = run
-    transitioningId.value = id
-    document.documentElement.classList.add(rootClass)
+    transitioningId.value = sharedId
+    document.documentElement.classList.add('item-view-transition')
     await nextTick()
     if (active !== run) return
 

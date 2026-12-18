@@ -1,10 +1,15 @@
 import type { Pinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
+import ItemFeedPage from './pages/ItemFeedPage.vue'
+import { installItemTransitions } from './features/item-browse/itemTransitions'
+import { useItemFeed } from './stores/itemFeed'
+import { useAssistantStore } from './features/assistant/assistantStore'
+import { useAuthStore } from './stores/auth'
+
 const AuthPage = () => import('./pages/AuthPage.vue')
 const ConversationPage = () => import('./pages/ConversationPage.vue')
 const ConversationsPage = () => import('./pages/ConversationsPage.vue')
 const MyCommentsPage = () => import('./pages/MyCommentsPage.vue')
-import ItemFeedPage from './pages/ItemFeedPage.vue'
 const CampusMapPage = () => import('./pages/CampusMapPage.vue')
 const ItemDetailPage = () => import('./pages/ItemDetailPage.vue')
 const ItemFormPage = () => import('./pages/ItemFormPage.vue')
@@ -20,10 +25,6 @@ const LostReportFormPage = () => import('./features/matching/LostReportFormPage.
 const LostReportsPage = () => import('./features/matching/LostReportsPage.vue')
 const LostNoticeFeedPage = () => import('./features/matching/LostNoticeFeedPage.vue')
 const LostNoticeDetailPage = () => import('./features/matching/LostNoticeDetailPage.vue')
-import { installItemTransitions } from './features/item-browse/itemTransitions'
-import { useItemFeed } from './stores/itemFeed'
-import { useAssistantStore } from './features/assistant/assistantStore'
-import { useAuthStore } from './stores/auth'
 
 export function makeRouter(pinia: Pinia) {
   const feed = useItemFeed(pinia)

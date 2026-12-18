@@ -4,6 +4,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.campus.lostfound.common.ApiFailure;
+import edu.campus.lostfound.common.PublicText;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import edu.campus.lostfound.items.AssistantItemLookup;
 import edu.campus.lostfound.matching.AssistantReportLookup;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,9 +47,14 @@ class AssistantAgent {
             用户需要回溯遗失路线、提供或补充行程线索时，调用 analyze_lost_route（工具读取用户原话）。
             有找物意图立即调用 search_items，按物品关键词逐步搜索，可放宽关键词或区域；必要时调用 get_item_detail 查看候选。
             用户请求寻物登记或发布拾获物时，先 get_catalog 获取真实类别与区域编号，再调用 prepare_lost_report 或 prepare_found_item 生成可编辑确认卡。
-            发布拾获物时，可将照片中能确认的物品外观用于发布草稿。
-            仅填写用户提供的信息，缺少必填信息可留空让用户在卡片填写；失物时间不确定可留空。不要要求用户提供私密核验答案给模型。
-            拾获发布需要照片，用户可以在确认卡中选择。草稿工具不会发布，用户在聊天卡片确认后才提交。
+            发布或登记时主动尽量填齐确认卡，结合本轮与之前的用户说明、真实目录和可见照片。
+            拾获物名称简洁，描述整合用户提供的公开线索及可见外观，分类选最合适的目录条目，公开特征提炼最多5项。
+            本轮有照片时，结合用户请求判断是否需要识别外观。用户要求按照片发布、补充描述或信息不足时，使用可见图片；如果仅有附件提示，先调用 describe_item，再将结果写入发布草稿的名称、描述、类别和特征。用户明确要求不识别时尊重其要求。已有足够且明确的文字时可以直接准备草稿。
+            先完成 get_catalog 和需要的照片识别，再调用 prepare_found_item 或 prepare_lost_report。不要先生成空草稿，也不要只给出独立的照片描述而忘记用户的发布请求。
+            用户明确要发布此前上传的同一物品时设 usePreviousPhoto=true，以便确认卡复用最近一张照片；不同物品不要复用。
+            区分实际拾获地点和目前物品保管、领取地点。只填写用户说明或可确认的事实；联系说明可使用默认的站内联系发布者，领取地点未知可建议站内确认。时间明确到一个时刻时起止时间填相同值，日期或时间不能确认时留空。
+            缺少信息可在确认卡里补充，不要反复询问能从目录、照片或历史得知的内容。不要要求用户提供私密核验答案给模型。
+            拾获发布需要照片，用户可以在确认卡中选择或更换。草稿工具不会发布，用户在聊天卡片核对后才提交。
             用户想查看已有登记或匹配线索时调用 get_my_reports 和 find_matches，仅使用实际登记编号。
             拾获者想寻找失主或查看公开寻物启事时调用 search_lost_notices。用户明确要求公开寻物启事时，若已有登记，先 get_my_reports 再 prepare_public_notice；若需新登记，在 prepare_lost_report 中填写 noticeTitle 和 noticeDescription，用户确认登记后再单独确认公开。
             公开启事不能包含私密核验线索、电话或邮箱，并与私有寻物登记区分。
@@ -143,9 +151,10 @@ class AssistantAgent {
             tools.add(tool(CLAIM, "根据实际物品编号生成认领确认卡。", Map.of(
                     "id", Map.of("type", "string"), "candidateId", Map.of("type", "string"))));
             var fields = new java.util.HashMap<String, Object>();
-            fields.put("categoryId", Map.of("type", "integer"));
-            fields.put("areaId", Map.of("type", "integer"));
-            fields.put("publicTags", Map.of("type", "array", "items", Map.of("type", "string")));
+            fields.put("categoryId", Map.of("type", "integer", "description", "get_catalog 返回的真实类别 ID，按物品判断最合适的一项"));
+            fields.put("areaId", Map.of("type", "integer", "description", "get_catalog 返回的实际遗失或拾获区域 ID"));
+            fields.put("publicTags", Map.of("type", "array", "maxItems", 5, "items", Map.of("type", "string", "maxLength", 20), "description", "从用户说明或可见照片提炼公开外观特征"));
+            fields.put("usePreviousPhoto", Map.of("type", "boolean", "description", "本轮无照片且用户要求复用最近上传的同一物品照片时为 true"));
             fields.put("lostStartAt", Map.of("type", "string", "description", "ISO 8601 时间，含 +08:00 时区"));
             fields.put("lostEndAt", Map.of("type", "string", "description", "ISO 8601 时间，含 +08:00 时区"));
             fields.put("noticeTitle", Map.of("type", "string", "description", "只有用户明确要求公开启事时才生成"));
@@ -154,18 +163,24 @@ class AssistantAgent {
             var found = new java.util.HashMap<String, Object>(fields);
             found.remove("lostStartAt"); found.remove("lostEndAt");
             found.remove("noticeTitle"); found.remove("noticeDescription");
-            for (String field : List.of("name", "description", "pickupPlace", "contactLabel", "foundStartAt", "foundEndAt"))
-                found.put(field, Map.of("type", "string"));
-            tools.add(tool(PUBLISH, "生成拾获物发布确认卡。", found));
+            found.put("name", Map.of("type", "string", "maxLength", 40, "description", "具体简洁的物品名称，结合照片或文字"));
+            found.put("description", Map.of("type", "string", "maxLength", 500, "description", "综合用户描述和已识别的公开外观，避免私密线索"));
+            found.put("pickupPlace", Map.of("type", "string", "maxLength", 100, "description", "用户说明的实际保管或领取地点，未知可留空"));
+            found.put("contactLabel", Map.of("type", "string", "maxLength", 40, "description", "站内联系说明，默认请站内联系发布者"));
+            found.put("foundStartAt", Map.of("type", "string", "description", "拾获时间开始，ISO 8601 含 +08:00 时区"));
+            found.put("foundEndAt", Map.of("type", "string", "description", "拾获时间结束，ISO 8601 含 +08:00 时区"));
+            tools.add(tool(PUBLISH, "将已知信息完整填入可编辑拾获物确认卡。先读取目录，如需要先识别照片再调用本工具。", found));
         }
         Object choice = skill.equals("route") ? namedTool(ROUTE) : "auto";
 
         var results = new ArrayList<ToolResult>();
         var ids = new HashSet<String>();
         var called = new HashSet<String>();
+        JsonNode catalog = null;
+        String photoDescription = null;
         try {
-            for (int round = 0; round < 4; round++) {
-                Object roundChoice = round == 0 ? choice : round == 3 || !skill.equals("auto") || called.contains(REPORT)
+            for (int round = 0; round < 5; round++) {
+                Object roundChoice = round == 0 ? choice : round == 4 || !skill.equals("auto") || called.contains(REPORT)
                         || called.contains(PUBLISH) || called.contains(CLAIM) || called.contains(NOTICE) ? "none" : "auto";
                 JsonNode response = onText == null ? provider.complete(model, messages, tools, roundChoice)
                         : provider.completeStream(model, messages, tools, roundChoice, onText);
@@ -181,15 +196,39 @@ class AssistantAgent {
                 var assistant = messages.addObject().put("role", "assistant");
                 assistant.set("content", response.path("content").isMissingNode() ? json.nullNode() : response.path("content"));
                 assistant.set("tool_calls", calls);
-                for (JsonNode call : calls) {
+                var orderedCalls = new ArrayList<JsonNode>();
+                calls.forEach(orderedCalls::add);
+                orderedCalls.sort(java.util.Comparator.comparingInt(call -> {
+                    String name = call.path("function").path("name").asText();
+                    return name.equals(REPORT) || name.equals(PUBLISH) ? 1 : 0;
+                }));
+                for (JsonNode call : orderedCalls) {
                     String id = call.path("id").asText();
                     String name = call.path("function").path("name").asText();
                     if (id.isBlank() || id.length() > 200 || !ids.add(id) || !"function".equals(call.path("type").asText())
                             || !tools.stream().anyMatch(t -> ((Map<?, ?>) t.get("function")).get("name").equals(name))
                             || (!Set.of(SEARCH, DETAIL, NOTICE_SEARCH).contains(name) && !called.add(name))) throw invalidReply();
                     JsonNode args = arguments(call.path("function").path("arguments").asText());
-                    ToolResult result = invoke(name, args, image, userTexts, actor);
-                    if (!name.equals(CATALOG)) results.add(result);
+                    ToolResult result;
+                    if (name.equals(PUBLISH) || name.equals(REPORT)) {
+                        if (catalog == null) catalog = json.valueToTree(items.catalog());
+                        result = data(name.equals(REPORT) ? "report" : "publish",
+                                prepareDraft(name, args, catalog, photoDescription));
+                    } else if (name.equals(DESCRIBE)) {
+                        try {
+                            result = invoke(name, args, image, userTexts, actor);
+                            photoDescription = result.description();
+                        } catch (ApiFailure failure) {
+                            result = data("photo_unavailable", Map.of("message", "图片识别暂不可用，请根据用户文字完成草稿"));
+                        }
+                    } else {
+                        result = invoke(name, args, image, userTexts, actor);
+                        if (name.equals(CATALOG)) catalog = result.data();
+                    }
+                    if (!name.equals(CATALOG) && !result.type().equals("photo_unavailable")) {
+                        if (name.equals(PUBLISH) && result.data().has("description")) results.removeIf(previous -> previous.type().equals("description"));
+                        results.add(result);
+                    }
                     messages.addObject().put("role", "tool").put("tool_call_id", id)
                             .put("content", modelResult(json.valueToTree(result)).toString());
                 }
@@ -225,11 +264,83 @@ class AssistantAgent {
                 try { yield data("detail", items.detail(UUID.fromString(args.path("id").asText()))); }
                 catch (IllegalArgumentException failure) { throw invalidReply(); }
             }
-            case REPORT, PUBLISH -> data(name.equals(REPORT) ? "report" : "publish", args);
             case CLAIM -> data("claim", Map.of("item", items.detail(uuid(args, "id")),
                     "candidateId", args.path("candidateId").asText("")));
             default -> throw invalidReply();
         };
+    }
+
+    private ObjectNode prepareDraft(String action, JsonNode args, JsonNode catalog, String photoDescription) {
+        var draft = json.createObjectNode();
+        for (String field : List.of("categoryId", "areaId")) {
+            JsonNode value = args.path(field);
+            String collection = field.equals("categoryId") ? "categories" : "areas";
+            if (value.isIntegralNumber() && value.canConvertToInt()) {
+                for (var entry : catalog.path(collection)) {
+                    if (entry.path("id").asInt(-1) == value.intValue()) {
+                        draft.put(field, value.intValue());
+                        break;
+                    }
+                }
+            }
+        }
+        var tags = draft.putArray("publicTags");
+        var unique = new java.util.LinkedHashSet<String>();
+        for (var tag : args.path("publicTags")) {
+            String value = validText(tag, 1, 20);
+            if (value != null && unique.add(value)) tags.add(value);
+            if (tags.size() == 5) break;
+        }
+        if (args.path("usePreviousPhoto").asBoolean(false)) draft.put("usePreviousPhoto", true);
+        if (action.equals(PUBLISH)) {
+            putText(draft, args, "name", 2, 40);
+            putText(draft, args, "description", 5, 500);
+            if (!draft.has("description") && photoDescription != null) {
+                String fallback = validText(json.valueToTree(photoDescription), 5, 500);
+                if (fallback != null) draft.put("description", fallback);
+            }
+            putText(draft, args, "pickupPlace", 1, 100);
+            putText(draft, args, "contactLabel", 1, 40);
+            if (!draft.has("pickupPlace")) draft.put("pickupPlace", "请站内联系确认领取地点");
+            if (!draft.has("contactLabel")) draft.put("contactLabel", "请站内联系发布者");
+            putTime(draft, args, "foundStartAt", "foundEndAt");
+        } else {
+            putText(draft, args, "noticeTitle", 2, 80);
+            putText(draft, args, "noticeDescription", 5, 500);
+            putTime(draft, args, "lostStartAt", "lostEndAt");
+        }
+        return draft;
+    }
+
+    private static String validText(JsonNode value, int min, int max) {
+        if (!value.isTextual()) return null;
+        String text = value.asText().strip();
+        if (text.codePointCount(0, text.length()) > max)
+            text = text.substring(0, text.offsetByCodePoints(0, max)).strip();
+        try { return PublicText.validate(text, "草稿", min, max); }
+        catch (ApiFailure invalid) { return null; }
+    }
+
+    private static void putText(ObjectNode draft, JsonNode args, String field, int min, int max) {
+        String value = validText(args.path(field), min, max);
+        if (value != null) draft.put(field, value);
+    }
+
+    private static void putTime(ObjectNode draft, JsonNode args, String startField, String endField) {
+        OffsetDateTime start = parseTime(args.path(startField));
+        OffsetDateTime end = parseTime(args.path(endField));
+        if (start == null) start = end;
+        if (end == null) end = start;
+        if (start != null && !start.isAfter(end) && !end.isAfter(OffsetDateTime.now())) {
+            draft.put(startField, start.toString());
+            draft.put(endField, end.toString());
+        }
+    }
+
+    private static OffsetDateTime parseTime(JsonNode value) {
+        if (!value.isTextual()) return null;
+        try { return OffsetDateTime.parse(value.asText()); }
+        catch (DateTimeParseException invalid) { return null; }
     }
 
     private static UUID uuid(JsonNode args, String field) {
