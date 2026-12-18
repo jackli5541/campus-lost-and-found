@@ -90,6 +90,8 @@ const pageSource = computed(() => {
 const currentForm = computed(() => assistant.form?.path === route.path ? assistant.form : undefined)
 const formImage = computed(() => currentForm.value?.kind === 'item' ? currentForm.value.selectedImage() : undefined)
 const selectedSkill = computed(() => skills.find(skill => skill.id === assistant.mode))
+const popupTitle = computed(() => popup.value === 'skills' ? '可用技能'
+  : popup.value === 'image' ? '添加图片' : selectedSkill.value?.label)
 const canSend = computed(() => !busy.value && !recording.value && !asking.value && !audio.value
   && (draft.value.trim().length > 0 || !!image.value))
 
@@ -411,7 +413,7 @@ function submitOnEnter(event: KeyboardEvent) {
     :class="{ 'assistant-full': full }" :style="{ '--assistant-viewport': viewportHeight + 'px' }"
     aria-label="寻物助手" tabindex="-1" @keydown.esc.prevent="escapePanel">
     <header class="assistant-heading">
-      <div class="assistant-brand"><q-icon name="auto_awesome" size="20px" /><h2>寻物助手</h2></div>
+      <div class="assistant-brand"><q-icon name="smart_toy" size="20px" /><h2>寻物助手</h2></div>
       <button type="button" class="assistant-icon-button" aria-label="新对话" title="新对话" :disabled="busy" @click="clearConversation">
         <q-icon name="add_comment" size="20px" />
       </button>
@@ -444,7 +446,7 @@ function submitOnEnter(event: KeyboardEvent) {
           <span v-if="exchange.source" class="chat-page">{{ exchange.source }}</span>
         </div>
         <div class="chat-assistant-row">
-          <span class="chat-avatar"><q-icon name="auto_awesome" size="17px" /></span>
+          <span class="chat-avatar"><q-icon name="smart_toy" size="17px" /></span>
           <div class="chat-assistant-content">
             <AssistantMarkdown class="chat-answer" :text="exchange.answer" />
             <article v-for="entry in exchange.cards" :key="entry.id" class="assistant-result glass-surface">
@@ -497,7 +499,7 @@ function submitOnEnter(event: KeyboardEvent) {
           <span v-if="pending.imageName" class="chat-attachment"><q-icon name="image" size="17px" />{{ pending.imageName }}</span>
           <p>{{ pending.input }}</p>
         </div></div>
-        <div class="chat-assistant-row"><span class="chat-avatar"><q-icon name="auto_awesome" size="17px" /></span>
+        <div class="chat-assistant-row"><span class="chat-avatar"><q-icon name="smart_toy" size="17px" /></span>
           <div v-if="pendingAnswer" class="chat-assistant-content">
             <AssistantMarkdown class="chat-answer" :text="pendingAnswer" />
           </div>
@@ -510,8 +512,8 @@ function submitOnEnter(event: KeyboardEvent) {
       <RouterLink class="button secondary" :to="{ name: 'login', query: { next: route.fullPath } }">登录后使用</RouterLink>
     </p>
     <form v-else class="assistant-composer" @submit.prevent="send">
-      <div v-if="popup" class="skill-popup glass-surface glass-surface--raised" role="dialog" :aria-label="popup === 'skills' ? '选择技能' : selectedSkill?.label">
-        <div class="skill-popup-heading"><strong>{{ popup === 'skills' ? '可用技能' : selectedSkill?.label }}</strong>
+      <div v-if="popup" class="skill-popup glass-surface glass-surface--raised" role="dialog" :aria-label="popupTitle">
+        <div class="skill-popup-heading"><strong>{{ popupTitle }}</strong>
           <button type="button" class="assistant-icon-button" aria-label="关闭技能弹窗" @click="popup = null"><q-icon name="close" size="18px" /></button>
         </div>
         <template v-if="popup === 'skills'">
@@ -551,7 +553,7 @@ function submitOnEnter(event: KeyboardEvent) {
           :placeholder="selectedSkill?.id === 'route' ? '描述或补充你的行程…' : '找失物、登记寻物或发布拾获物…'" @keydown.enter="submitOnEnter" />
         <div class="composer-actions">
           <button type="button" class="assistant-icon-button" aria-label="选择技能" title="选择技能" :aria-expanded="!!popup" :disabled="busy" @click="popup = popup ? null : 'skills'"><q-icon name="add" size="24px" /></button>
-          <button type="button" class="assistant-icon-button" aria-label="添加图片" title="添加图片" :disabled="busy" @click="popup = 'image'"><q-icon name="image" size="22px" /></button>
+          <button type="button" class="assistant-icon-button" aria-label="添加图片" title="添加图片" :aria-expanded="popup === 'image'" :disabled="busy" @click="popup = popup === 'image' ? null : 'image'"><q-icon name="add_photo_alternate" size="22px" /></button>
           <span class="auto-label">{{ selectedSkill ? '技能' : '自动' }}</span>
           <button type="button" class="assistant-icon-button voice-button" aria-label="语音输入" title="语音输入" :disabled="busy || recording || asking || !!audio" @click="startRecording"><q-icon name="mic_none" size="22px" /></button>
           <button v-if="busy" type="button" class="send-button" aria-label="停止处理" title="停止处理" @click="stopReply"><q-icon name="stop" size="21px" /></button>
@@ -576,7 +578,7 @@ function submitOnEnter(event: KeyboardEvent) {
 }
 .assistant-sheet-enter-active { transition: opacity 240ms cubic-bezier(.22, .72, .24, 1), transform 240ms cubic-bezier(.22, .72, .24, 1); }
 .assistant-sheet-enter-from { opacity: 0; transform: translateX(12px); }
-.assistant-heading { display: flex; align-items: center; gap: 2px; padding: 6px 12px; border-bottom: 1px solid rgb(29 29 31 / 8%); color: var(--ink); }
+.assistant-heading { flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 12px; border-bottom: 1px solid rgb(29 29 31 / 8%); color: var(--ink); }
 .assistant-brand { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; }
 .assistant-brand h2 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; }
 .assistant-brand > .q-icon { color: var(--primary); }
@@ -622,7 +624,8 @@ function submitOnEnter(event: KeyboardEvent) {
 .assistant-result .button { min-height: 36px; padding: 7px 10px; font-size: 13px; justify-self: start; }
 .route-timeline { margin: 0; padding-left: 18px; display: grid; gap: 9px; }
 .route-timeline li::marker { color: var(--primary); }
-.assistant-composer { position: relative; flex: none; display: grid; gap: 7px; padding: 0 12px 10px; min-width: 0; }
+.assistant-composer { flex: 0 1 auto; display: flex; flex-direction: column; gap: 7px; padding: 0 12px 10px; min-width: 0; min-height: 0; }
+.assistant-composer > :not(.skill-popup) { flex: none; }
 .chat-input-box { min-width: 0; display: grid; gap: 4px; padding: 6px 10px 7px; background: transparent; border: 1px solid var(--border); --glass-radius: 22px; border-radius: var(--glass-radius); }
 .chat-input-box:focus-within { border-color: var(--primary); }
 .assistant-source { min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); padding: 0 2px 2px; }
@@ -649,7 +652,7 @@ function submitOnEnter(event: KeyboardEvent) {
 .assistant-notice { padding: 6px 9px; border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 12px; line-height: 1.5; }
 .assistant-login { flex: none; padding: 8px 14px 16px; }
 .assistant-login .button { width: 100%; }
-.skill-popup { position: absolute; bottom: calc(100% + 3px); left: 12px; right: 12px; z-index: 2; display: grid; gap: 5px; max-height: min(275px, 45dvh); overflow: auto; border: 1px solid var(--border); --glass-radius: 18px; border-radius: var(--glass-radius); padding: 9px; background: transparent; }
+.skill-popup { flex: 0 1 auto; min-height: 0; display: grid; gap: 5px; max-height: min(275px, 45dvh); overflow: auto; border: 1px solid var(--border); --glass-radius: 18px; border-radius: var(--glass-radius); padding: 9px; background: linear-gradient(135deg, #f4f7fc, #edf5f7); }
 .skill-popup { animation: skill-popup-in 180ms cubic-bezier(.22, .72, .24, 1) both; }
 @keyframes skill-popup-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 .skill-popup-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 5px; font-size: 13px; }

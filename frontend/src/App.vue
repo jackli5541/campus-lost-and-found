@@ -73,7 +73,7 @@ watch(
       <q-route-tab to="/me" icon="person_outline" label="我的" :ripple="false" @click="assistant.open = false" />
     </q-tabs>
   </nav>
-  <q-btn round stack no-caps unelevated :ripple="false" icon="auto_awesome" class="assistant-nav"
+  <q-btn round stack no-caps unelevated :ripple="false" icon="smart_toy" class="assistant-nav"
     :class="{ 'assistant-nav--open': assistant.open }" aria-label="寻物助手" aria-controls="assistant-panel"
     :aria-expanded="assistant.open" @click="assistant.open = !assistant.open">
     <span class="assistant-nav-label" aria-hidden="true">寻物助手</span>

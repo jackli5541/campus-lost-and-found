@@ -147,6 +147,18 @@ const server = http.createServer((req, res) => {
     await assertSeparateAssistant()
     await page.locator('.assistant-nav').click()
     await assertAssistantTheme()
+    const popup = page.getByRole('dialog', { name: '添加图片' })
+    const imageButton = page.getByRole('button', { name: '添加图片', exact: true })
+    await imageButton.click()
+    await popup.getByRole('button', { name: /选择物品照片/ }).waitFor()
+    await page.waitForFunction(() => {
+      const history = document.querySelector('.assistant-history').getBoundingClientRect()
+      const popup = document.querySelector('.skill-popup').getBoundingClientRect()
+      const composer = document.querySelector('.chat-input-box').getBoundingClientRect()
+      return history.bottom <= popup.top && popup.bottom <= composer.top
+    })
+    await imageButton.click()
+    await popup.waitFor({ state: 'hidden' })
     if (process.env.ASSISTANT_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.ASSISTANT_SCREENSHOT_DIR, 'assistant-theme-mobile.png') })
     await page.getByRole('textbox', { name: '聊天消息' }).fill('找一下蓝色笔记本并登记寻物')
     await page.getByRole('checkbox', { name: /同意将本次材料/ }).check()
