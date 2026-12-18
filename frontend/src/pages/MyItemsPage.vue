@@ -157,13 +157,13 @@ async function change() {
     <div v-if="items.length" class="item-grid managed-grid refreshable-results" :aria-busy="loading" :inert="loading">
       <ItemTile v-for="item in items" :key="item.id" :item="item">
         <template #actions>
-          <q-btn flat color="primary" :to="{ name: 'item-claims', params: { id: item.id } }" label="认领申请" />
-          <q-btn flat color="primary" :to="{ name: 'item-candidates', params: { id: item.id } }" label="匹配线索" />
-          <q-btn v-if="item.actions.includes('EDIT')" flat color="primary" icon="edit"
+          <q-btn flat color="primary" class="glass-surface glass-surface--raised" :to="{ name: 'item-claims', params: { id: item.id } }" label="认领申请" />
+          <q-btn flat color="primary" class="glass-surface glass-surface--raised" :to="{ name: 'item-candidates', params: { id: item.id } }" label="匹配线索" />
+          <q-btn v-if="item.actions.includes('EDIT')" flat color="primary" class="glass-surface glass-surface--raised" icon="edit"
             :to="{ name: 'item-edit', params: { id: item.id } }" label="编辑" />
-          <q-btn v-if="item.actions.includes('MARK_CLAIMED')" flat color="primary" label="标记已认领" @click="open(item, 'MARK_CLAIMED')" />
-          <q-btn v-if="item.actions.includes('REOPEN')" flat color="primary" label="重新开放" @click="open(item, 'REOPEN')" />
-          <q-btn v-if="item.actions.includes('REMOVE')" flat color="negative" icon="remove_circle_outline" label="下架" @click="open(item, 'REMOVE')" />
+          <q-btn v-if="item.actions.includes('MARK_CLAIMED')" flat color="primary" class="glass-surface glass-surface--raised" label="标记已认领" @click="open(item, 'MARK_CLAIMED')" />
+          <q-btn v-if="item.actions.includes('REOPEN')" flat color="primary" class="glass-surface glass-surface--raised" label="重新开放" @click="open(item, 'REOPEN')" />
+          <q-btn v-if="item.actions.includes('REMOVE')" flat color="negative" class="glass-surface glass-surface--raised" icon="remove_circle" label="下架" @click="open(item, 'REMOVE')" />
         </template>
       </ItemTile>
     </div>

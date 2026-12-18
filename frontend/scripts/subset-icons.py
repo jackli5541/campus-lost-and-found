@@ -16,6 +16,9 @@ sources.append((root / "node_modules/quasar/icon-set/material-symbols-outlined.j
 tokens = set(re.findall(r"[a-z][a-z0-9_]*", "\n".join(sources)))
 tokens.update(t.removeprefix("sym_o_") for t in list(tokens))
 # Restrict ligatures before subsetting so the ASCII input alphabet cannot expand to every symbol.
+# Glyph names such as "underscore" must be translated back to their input characters.
+ascii_glyphs = {glyph: chr(codepoint) for codepoint, glyph in font.getBestCmap().items()
+                if 32 <= codepoint < 127}
 retained = set()
 for lookup in font["GSUB"].table.LookupList.Lookup:
     for sub in lookup.SubTable:
@@ -23,7 +26,8 @@ for lookup in font["GSUB"].table.LookupList.Lookup:
         if not hasattr(table, "ligatures"):
             continue
         for first, ligatures in list(table.ligatures.items()):
-            kept = [lig for lig in ligatures if "".join([first, *lig.Component]) in tokens
+            kept = [lig for lig in ligatures if "".join(ascii_glyphs.get(glyph, glyph)
+                                                       for glyph in [first, *lig.Component]) in tokens
                     or lig.LigGlyph in tokens]
             if kept:
                 table.ligatures[first] = kept
